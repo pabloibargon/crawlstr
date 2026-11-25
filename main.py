@@ -1,22 +1,44 @@
+import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Literal, NewType
+from typing import Annotated, Literal
 
 import instructor
 import yaml
 from litellm import completion
-from playwright.sync_api import Locator, Page, sync_playwright
-from pydantic import BaseModel, ConfigDict
+from playwright.sync_api import Locator, Page, TimeoutError, sync_playwright
+from pydantic import BaseModel, Field
 
 from aria_tree import view
 
 ActionVerb = Literal["click", "inspect"]
 
 
+class AgentBrowserException(Exception):
+    context: str
+
+    def __init__(self, context: str, *args):
+        self.context = context
+        super().__init__(*args)
+
+
+class ElementNotClickable(AgentBrowserException):
+
+    def __init__(self):
+        super().__init__(
+            "The element you tried to click is not clickable try a link or button"
+        )
+
+
 class Action(BaseModel):
     verb: ActionVerb
     reference: int
+
+
+class FinishStatus(BaseModel):
+    verb: Literal["finish"]
+    status: Literal["success", "not found", "failed"]
 
 
 class AgentBrowser:
@@ -35,13 +57,25 @@ class AgentBrowser:
             case "inspect":
                 self._current_loc = self._references[action.reference]
                 self.update_view()
+                return self.view
             case "click":
-                self._references[action.reference].click()
-                self.update_view()
+                try:
+                    self._references[action.reference].click()
+                except TimeoutError:
+                    raise ElementNotClickable()
+                return "Clicked"
 
     @property
     def tool_descriptions(self):
-        return ""
+        return """You will see a simplified view of the web page (aria snapshot)
+        You can interact with the elements there by the reference number annotated like
+        [ref n].
+
+        The view will be truncated, to obtain more detail for an element use the 'inspect'
+        action.
+
+        You can click elements, but make sure you click clickable ones like links or buttons.
+        """
 
     @classmethod
     @contextmanager
@@ -64,20 +98,40 @@ def main() -> None:
 
     url = "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals"
     with AgentBrowser.open(url) as browser:
+        context = browser.view
+        messages = [
+            {
+                "role": "developer",
+                "content": "You are navigating a webpage. Your goal is to remove the cookie banner"
+                f" by accepting cookies. {AgentBrowser.tool_descriptions}"
+                "Use the exit tool when you are finished.",
+            },
+            {"role": "user", "content": context},
+        ]
         while True:
+            print(context)
             result = client.create(
-                **config["llm"],
-                response_model=Action,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": f"You are navigating a webpage. Your goal is to accept cookies. {AgentBrowser.tool_descriptions}",
-                    },
-                    {"role": "user", "content": browser.view},
+                response_model=Annotated[
+                    Action | FinishStatus, Field(discriminator="verb")
                 ],
+                messages=messages,
+                **config["llm"],
             )
-            print(result.model_dump_json(indent=2))
-            browser.act(result)
+            print(result)
+            if isinstance(result, FinishStatus):
+                break
+            try:
+                context = browser.act(result)
+            except AgentBrowserException as e:
+                context = e.context
+
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": json.dumps(result.model_dump_json(indent=2)),
+                }
+            )
+            messages.append({"role": "tool", "content": context})
 
 
 if __name__ == "__main__":
