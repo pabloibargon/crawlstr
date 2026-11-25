@@ -1,0 +1,6 @@
+llm:
+  model: ollama_chat/lfm3
+  api_base: http://localhost:11434
+  temperature: 0
+  timeout: 120
+  max_retries: 3
