@@ -39,12 +39,14 @@ def find_or_navigate(
     description: str,
     *,
     max_steps: int,
+    max_cookie_steps: int,
 ) -> list[str]:
     page = browser.page
     browser.reset()
     history = []
     attempted_actions: set[tuple[str, str]] = set()
     last_checked_dom = None
+    cookie_document = None
     stopped = False
 
     for step in range(max_steps + 1):
@@ -99,6 +101,23 @@ def find_or_navigate(
             print(f"Returned to {page.url}")
             browser.reset()
             continue
+
+        document = (urlsplit(page.url)[:2], response)
+        if document != cookie_document:
+            print(f"\n--- Checking cookies at {page.url} ---")
+            browser.reset()
+            status = accept_cookies(client, browser, max_cookie_steps)
+            if status.status == "failed":
+                return []
+
+            dom = wait_for_stable_dom(page, page.evaluate(DOM_STATE))
+            if (
+                browser.document_response is not None
+                and browser.document_response.status >= 400
+            ):
+                continue
+            cookie_document = (urlsplit(page.url)[:2], browser.document_response)
+            browser.reset()
 
         if dom != last_checked_dom:
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
@@ -168,15 +187,12 @@ def main() -> None:
             print(f"Starting page unavailable: HTTP {response.status} at {response.url}")
             return
 
-        status = accept_cookies(client, browser, max_steps)
-        if status.status == "failed":
-            return
-
         blocks = find_or_navigate(
             client,
             browser,
             description,
             max_steps=agent.get("max_navigation_steps", 20),
+            max_cookie_steps=max_steps,
         )
         print(f"Found {len(blocks)} information blocks")
         for index, block in enumerate(blocks, start=1):
