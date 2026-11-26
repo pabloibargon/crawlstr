@@ -7,7 +7,7 @@ from browser import AgentBrowser
 from decision import DecisionClient
 
 from .cookies import CookiePlans, accept_cookies
-from .information_blocks import find_information_blocks
+from .information_blocks import DiscoveredInformation, find_information_blocks
 from .navigation import navigate
 from .pagination import advance_page
 
@@ -18,88 +18,56 @@ def collect_paginated_blocks(
     client: DecisionClient,
     browser: AgentBrowser,
     description: str,
-    blocks: list[str],
+    discovery: DiscoveredInformation,
     *,
     max_pages: int,
     max_agent_steps: int,
     cookie_plans: CookiePlans,
-    record_definition: str | None,
-    record_exclusions: list[str] | None,
 ) -> list[str]:
-    collected = list(blocks)
-    seen = set(blocks)
+    collected = list(discovery.blocks)
+    collection = discovery.collection
+    if max_pages <= 1 or collection is None:
+        return collected
+
     history = []
+    compiled = None
+    previous_blocks = discovery.blocks
+    try:
+        previous_ids = collection.identities(browser)
+    except Error as exc:
+        logger.warning("Could not read compiled collection: %s", exc)
+        return collected
+    if len(previous_ids) != len(previous_blocks):
+        logger.warning("Compiled collection no longer matches the discovered records")
+        return collected
+    seen = set(previous_ids)
 
     for page_number in range(2, max_pages + 1):
         try:
-            before = browser.evaluate("dom_state")
-            document = (urlsplit(browser.page.url)[:2], browser.document_response)
-            if not advance_page(
-                client, browser, description, history, max_steps=max_agent_steps
-            ):
-                break
-
-            try:
-                browser.wait_for_dom_change(before, timeout=3000)
-            except TimeoutError:
-                logger.warning("Pagination did not change the page; stopping")
-                break
-
-            dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-            if browser.retry_rate_limited_document():
-                dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-            response = browser.document_response
-            if response is not None and response.status >= 400:
-                logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
-                break
-
-            if document != (urlsplit(browser.page.url)[:2], response):
-                browser.reset()
-                status = accept_cookies(client, browser, max_agent_steps, plans=cookie_plans)
-                if status.status == "failed":
-                    logger.warning("Cookie check failed during pagination; stopping")
-                    break
-                dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-                response = browser.document_response
-                if response is not None and response.status >= 400:
-                    logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
-                    break
-
-            if dom == before:
-                logger.warning("Pagination returned to the same page; stopping")
-                break
-
-            logger.info("Discovering information blocks on page %d/%d", page_number, max_pages)
-            discovery = find_information_blocks(
-                browser,
-                client,
-                description,
-                record_definition=record_definition,
-                record_exclusions=record_exclusions,
+            result = advance_page(
+                client, browser, description, collection, previous_ids,
+                previous_blocks, seen, history,
+                compiled=compiled, cookie_plans=cookie_plans,
+                max_steps=max_agent_steps,
             )
         except Error as exc:
             logger.warning("Browser error during pagination: %s", exc)
             break
-
-        if discovery is None or not discovery.blocks:
-            logger.info("No matching information blocks on the next page; stopping pagination")
+        if result is None:
             break
 
         count = len(collected)
-        for block in discovery.blocks:
-            if block not in seen:
+        for identity, block in zip(result.identities, result.blocks):
+            if identity not in seen:
+                seen.add(identity)
                 collected.append(block)
-                seen.add(block)
-
-        if len(collected) == count:
-            logger.info("Pagination returned no new information blocks; stopping")
-            break
-
+        compiled = result.pagination
+        previous_ids = result.identities
+        previous_blocks = result.blocks
         logger.info("Collected %d new information blocks from page %d (%d total)",
                     len(collected) - count, page_number, len(collected))
     else:
-        if max_pages > 1:
-            logger.info("Maximum pagination page count reached: %d", max_pages)
+        logger.info("Maximum pagination page count reached: %d", max_pages)
 
     return collected
 
@@ -195,12 +163,10 @@ def find_or_navigate(
                     client,
                     browser,
                     description,
-                    discovery.blocks,
+                    discovery,
                     max_pages=max_pagination_pages,
                     max_agent_steps=max_agent_steps,
                     cookie_plans=cookie_plans,
-                    record_definition=record_definition,
-                    record_exclusions=record_exclusions,
                 )
 
         if stopped or step == max_steps:

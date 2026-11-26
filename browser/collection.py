@@ -13,6 +13,12 @@ class CompiledCollection:
     parent: Locator
     items: Locator
 
+    def identities(self, browser: AgentBrowser) -> list[str]:
+        if self.parent.count() != 1:
+            return []
+        identities = browser.evaluate_all("collection_identities", locator=self.items)
+        return identities if all(identities) else []
+
     def read(self) -> list[str]:
         if self.parent.count() != 1:
             logger.warning("Compiled collection parent is missing or ambiguous")
