@@ -10,7 +10,7 @@ from urllib.parse import urldefrag, urlsplit
 from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
 
-from .aria_tree import view
+from .aria_tree import hidden_block_snapshots, view
 from .js import load
 
 logger = logging.getLogger(__name__)
@@ -66,6 +66,14 @@ class AgentBrowser:
         self._available_actions: dict[tuple[str, int], str] = {}
         self._current_loc = self.page.locator("body")
         self.is_root = True
+        self._information_document: tuple[str, Response | None] | None = None
+        self._information_groups: list[list[str]] = []
+        self._hidden_blocks: dict[str, list[list]] | None = None
+
+    def remember_information_groups(self, groups: list[list[str]]) -> None:
+        self._information_document = (self.page.url, self.document_response)
+        self._information_groups = groups
+        self._hidden_blocks = None
 
     def evaluate(
         self,
@@ -118,10 +126,25 @@ class AgentBrowser:
             self.document_response = response
 
     def update_view(self):
+        if self._information_document != (self.page.url, self.document_response):
+            self.remember_information_groups([])
+
+        if self._hidden_blocks is None:
+            try:
+                self._hidden_blocks = hidden_block_snapshots(
+                    self.page.locator("body"), self._information_groups
+                )
+            except Error as exc:
+                logger.warning("Could not prepare repeated block compression: %s", exc)
+                self._hidden_blocks = {}
+            logger.debug("ARIA compression prepared for %d repeated blocks",
+                         sum(map(len, self._hidden_blocks.values())))
+
         for attempt in range(3):
             try:
                 self.view, self._references, self._available_actions = view(
-                    self._current_loc, expanded=not self.is_root
+                    self._current_loc, expanded=not self.is_root,
+                    hidden_blocks=self._hidden_blocks,
                 )
                 return
             except Error as exc:

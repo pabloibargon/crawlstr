@@ -11,6 +11,7 @@ REFERENCE_DEPTH = 1
 MAX_CHILDREN = 12
 MAX_LABEL_LENGTH = 180
 MAX_TEXT_LENGTH = 120
+HIDDEN_BLOCK = "Repeated information block hidden"
 
 CLICK_ROLES = {
     "button", "link", "checkbox", "radio", "menuitem", "menuitemcheckbox",
@@ -25,8 +26,68 @@ INSPECT_ROLES = {
 }
 
 
-def _snapshot(loc: Locator) -> list:
-    return yaml.safe_load(loc.aria_snapshot()) or []
+def _item_name(item: object) -> str:
+    return next(iter(item)) if isinstance(item, dict) else str(item)
+
+
+def _appears_once(items: list, block: list) -> bool:
+    matches = 0
+    pending = [items]
+    while pending:
+        siblings = pending.pop()
+        for index, item in enumerate(siblings):
+            if siblings[index:index + len(block)] == block:
+                matches += 1
+                if matches > 1:
+                    return False
+            if isinstance(item, dict):
+                children = next(iter(item.values()))
+                if isinstance(children, list):
+                    pending.append(children)
+    return matches == 1
+
+
+def hidden_block_snapshots(body: Locator, groups: list[list[str]]) -> dict[str, list[list]]:
+    large = [group for group in groups if len(group) > MAX_CHILDREN]
+    if not large:
+        return {}
+
+    # Preserve representative records and omit only exact, unambiguous matches.
+    kept = {selector for group in large for selector in (group[0], group[-1])}
+    omitted = dict.fromkeys(selector for group in large for selector in group[1:-1]
+                           if selector not in kept)
+    page_items = _snapshot(body)
+    hidden = {}
+    for selector in omitted:
+        block = yaml.safe_load(body.locator(selector).aria_snapshot(timeout=1000)) or []
+        if block and _appears_once(page_items, block):
+            hidden.setdefault(_item_name(block[0]), []).append(block)
+    return hidden
+
+
+def _compress(items: list, hidden_blocks: dict[str, list[list]]) -> list:
+    result = []
+    index = 0
+    while index < len(items):
+        item = items[index]
+        block = next((block for block in hidden_blocks.get(_item_name(item), ())
+                      if items[index:index + len(block)] == block), None)
+        if block is not None:
+            result.append(HIDDEN_BLOCK)
+            index += len(block)
+            continue
+        if isinstance(item, dict):
+            ((name, value),) = item.items()
+            if isinstance(value, list):
+                item = {name: _compress(value, hidden_blocks)}
+        result.append(item)
+        index += 1
+    return result
+
+
+def _snapshot(loc: Locator, hidden_blocks: dict[str, list[list]] | None = None) -> list:
+    items = yaml.safe_load(loc.aria_snapshot()) or []
+    return _compress(items, hidden_blocks) if hidden_blocks else items
 
 
 
@@ -59,19 +120,24 @@ def _children(loc: Locator) -> list[Locator]:
 def _split(
     loc: Locator,
     items: list,
+    hidden_blocks: dict[str, list[list]] | None = None,
 ) -> Iterator[tuple[object, Locator]]:
     if not items:
+        return
+    if items == [HIDDEN_BLOCK]:
+        # No need to resolve the individual descendants of an omitted record.
+        yield HIDDEN_BLOCK, loc
         return
 
     single = len(items) == 1
 
     for child in _children(loc):
-        child_items = _snapshot(child)
+        child_items = _snapshot(child, hidden_blocks)
 
         if single and child_items != items:
             continue
 
-        yield from _split(child, child_items)
+        yield from _split(child, child_items, hidden_blocks)
 
         if single:
             return
@@ -134,6 +200,7 @@ def _render(
     depth: int = 0,
     *,
     expanded: bool = False,
+    hidden_blocks: dict[str, list[list]] | None = None,
 ) -> list:
     matches: dict[int, Locator] = {}
     cursor = 0
@@ -152,7 +219,14 @@ def _render(
 
     result = []
 
+    hidden_count = 0
     for i, item in enumerate(items):
+        if item == HIDDEN_BLOCK:
+            hidden_count += 1
+            if i + 1 == len(items) or items[i + 1] != HIDDEN_BLOCK:
+                result.append(f"{hidden_count} repeated information blocks hidden")
+                hidden_count = 0
+            continue
         if isinstance(item, dict):
             ((name, value),) = item.items()
         else:
@@ -171,14 +245,15 @@ def _render(
                 [
                     candidate
                     for child in _children(loc)
-                    for candidate in _split(child, _snapshot(child))
+                    for candidate in _split(child, _snapshot(child, hidden_blocks), hidden_blocks)
                     if candidate[0] == single_child[0]
                 ]
                 if loc is not None
                 else []
             )
             if loc is None or child_candidates:
-                result.extend(_render(single_child, child_candidates, refs, actions, depth))
+                result.extend(_render(single_child, child_candidates, refs, actions, depth,
+                                      hidden_blocks=hidden_blocks))
                 continue
 
         expanded_root = expanded and len(items) == 1
@@ -228,13 +303,14 @@ def _render(
                     (
                         candidate
                         for child in _children(loc)
-                        for candidate in _split(child, _snapshot(child))
+                        for candidate in _split(child, _snapshot(child, hidden_blocks), hidden_blocks)
                     )
                     if loc is not None and depth < REFERENCE_DEPTH
                     else ()
                 )
 
-                value = _render(value, child_candidates, refs, actions, depth + 1)
+                value = _render(value, child_candidates, refs, actions, depth + 1,
+                                hidden_blocks=hidden_blocks)
             else:
                 value = f"{len(value)} child nodes hidden" if value else None
         elif isinstance(value, str):
@@ -254,11 +330,15 @@ def view(
     base: Locator,
     *,
     expanded: bool = False,
+    hidden_blocks: dict[str, list[list]] | None = None,
 ) -> tuple[str, dict[int, Locator], dict[tuple[str, int], str]]:
     refs: dict[int, Locator] = {}
     actions: dict[tuple[str, int], str] = {}
-    items = _snapshot(base)
-    result = _render(items, _split(base, items), refs, actions, expanded=expanded)
+    items = _snapshot(base, hidden_blocks)
+    result = _render(
+        items, _split(base, items, hidden_blocks), refs, actions,
+        expanded=expanded, hidden_blocks=hidden_blocks,
+    )
 
     return (
         yaml.safe_dump(
