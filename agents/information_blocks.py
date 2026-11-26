@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from playwright.sync_api import Error, Locator
 
 from browser import AgentBrowser
-from browser.aria_tree import role_summary
+from browser.aria import role_summary
 from browser.collection import CompiledCollection, compile_collection
 from decision import DecisionClient
 

@@ -10,7 +10,7 @@ from urllib.parse import urldefrag, urlsplit
 from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
 
-from .aria_tree import hidden_block_snapshots, view
+from .aria import hidden_block_snapshots, render_view
 from .js import load
 
 logger = logging.getLogger(__name__)
@@ -145,10 +145,13 @@ class AgentBrowser:
 
         for attempt in range(3):
             try:
-                self.view, self._references, self._available_actions = view(
+                rendered = render_view(
                     self._current_loc, expanded=not self.is_root,
                     hidden_blocks=self._hidden_blocks,
                 )
+                self.view = rendered.text
+                self._references = rendered.references
+                self._available_actions = rendered.actions
                 return
             except Error as exc:
                 if not (
