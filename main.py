@@ -201,11 +201,7 @@ def main() -> None:
     max_steps = agent.get("max_steps", 20)
     description = agent.get("information_description", "funding opportunities")
 
-    url = agent.get(
-        "start_url",
-        "https://ec.europa.eu/info/funding-tenders/opportunities/"
-        "portal/screen/opportunities/calls-for-proposals",
-    )
+    url = agent.get("start_url", "https://ec.europa.eu/")
 
     with (
         httpx.Client(

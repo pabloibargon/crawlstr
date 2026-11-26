@@ -4,7 +4,7 @@ llm:
   timeout: 60
 
 agent:
-  start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
+  start_url: https://ec.europa.eu/
   max_steps: 20
   information_description: funding opportunities
   search_queries:
