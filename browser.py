@@ -2,6 +2,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from time import monotonic
 from typing import Literal
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
@@ -47,6 +48,8 @@ class AgentBrowser:
         self.action_interval_seconds = action_interval_seconds
         self._last_interaction = monotonic()
         self.document_response = response
+        self.failed_urls: set[str] = set()
+        self.rate_limited_hosts: set[str] = set()
         page.on("response", self._on_response)
         self._references: dict[int, Locator] = {}
         self._current_loc = self.page.locator("body")
@@ -123,6 +126,23 @@ class AgentBrowser:
         candidates = {}
 
         for (verb, ref), description in self._available_actions.items():
+            if verb == "click" and (self.failed_urls or self.rate_limited_hosts):
+                try:
+                    href = self._references[ref].evaluate(
+                        """element => {
+                            const link = element.closest('a[href]');
+                            return link ? new URL(link.getAttribute('href'), document.baseURI).href : null;
+                        }""",
+                        timeout=1000,
+                    )
+                except Error:
+                    continue
+                if href and (
+                    href in self.failed_urls
+                    or urlsplit(href).hostname in self.rate_limited_hosts
+                ):
+                    continue
+
             candidates[f"{verb}_{ref}"] = Candidate(
                 action=Action(verb=verb, reference=ref),
                 description=description,

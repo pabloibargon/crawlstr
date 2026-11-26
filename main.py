@@ -1,9 +1,10 @@
 from pathlib import Path
 from time import monotonic
+from urllib.parse import urlsplit
 
 import httpx
 import yaml
-from playwright.sync_api import Page, TimeoutError
+from playwright.sync_api import Error, Page, TimeoutError
 
 from agents.cookies import accept_cookies
 from agents.information_blocks import find_information_blocks
@@ -50,6 +51,53 @@ def find_or_navigate(
         dom = page.evaluate(DOM_STATE)
         if dom != last_checked_dom:
             dom = wait_for_stable_dom(page, dom)
+        response = browser.document_response
+        if response is not None and response.status >= 400:
+            print(f"Navigation failed: HTTP {response.status} at {response.url}")
+            browser.failed_urls.add(response.url)
+            if response.status == 429:
+                host = urlsplit(response.url).hostname
+                if host is not None:
+                    browser.rate_limited_hosts.add(host)
+                    print(f"Rate-limited host excluded for this run: {host}")
+
+            previous_url = last_checked_dom[0] if last_checked_dom else None
+            if (
+                previous_url is None
+                or previous_url == page.url
+                or previous_url in browser.failed_urls
+                or urlsplit(previous_url).hostname in browser.rate_limited_hosts
+                or step == max_steps
+            ):
+                print("No safe previous page to return to; stopping navigation")
+                return []
+
+            failed_page_url = page.url
+            browser.throttle()
+            browser.document_response = None
+            try:
+                back_response = page.go_back(wait_until="domcontentloaded")
+            except Error as exc:
+                print(f"Could not return to previous page: {exc}")
+                return []
+
+            if back_response is not None:
+                browser.document_response = back_response
+            if (
+                page.url == failed_page_url
+                or urlsplit(page.url).hostname in browser.rate_limited_hosts
+                or (
+                    browser.document_response is not None
+                    and browser.document_response.status >= 400
+                )
+            ):
+                print("Could not return to an available page; stopping navigation")
+                return []
+
+            print(f"Returned to {page.url}")
+            browser.reset()
+            continue
+
         if dom != last_checked_dom:
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
                 browser.reset()
@@ -109,6 +157,11 @@ def main() -> None:
         ) as browser,
     ):
         client = DecisionClient(http, llm["model"])
+
+        response = browser.document_response
+        if response is not None and response.status >= 400:
+            print(f"Starting page unavailable: HTTP {response.status} at {response.url}")
+            return
 
         status = accept_cookies(client, browser, max_steps)
         if status.status == "failed":
