@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterable, Iterator
 
 import yaml
@@ -54,6 +55,34 @@ def _split(
 
     if single:
         yield items[0], loc
+
+
+def _preview(items: list) -> str:
+    pending = deque(items)
+    labels = []
+    while pending and len(labels) < 4:
+        item = pending.popleft()
+        if isinstance(item, dict):
+            ((name, value),) = item.items()
+        else:
+            name, value = str(item), None
+
+        if isinstance(value, list):
+            pending.extend(value)
+
+        role, _, label = name.partition(" ")
+        if role == "text" and isinstance(value, str):
+            label = value
+        elif role not in {"heading", "link", "button", "menuitem", "tab", "region"} or not label.startswith('"'):
+            continue
+        else:
+            label = name
+
+        label = " ".join(label.split())[:80]
+        if label and label not in labels:
+            labels.append(label)
+
+    return "; ".join(labels)
 
 
 def _render(
@@ -112,7 +141,11 @@ def _render(
             if clickable:
                 actions["click", ref] = f"Click {name}"
             if inspectable:
-                actions["inspect", ref] = f"Inspect {name}"
+                preview = _preview(value)
+                description = f"Inspect {name}"
+                if preview:
+                    description += f"; contains: {preview}"
+                actions["inspect", ref] = description
             name = f"{name} [ref={ref}]"
 
         if isinstance(value, list):
