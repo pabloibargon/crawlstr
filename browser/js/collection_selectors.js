@@ -29,8 +29,11 @@
         `:has(> ${name}:nth-child(${i + 1}))`).join('') +
         `:not(:has(> :nth-child(${children.length + 1})))`;
 
+    const candidates = [...new Set([tag, typed, ...classSelectors, similar, exact])];
     return {
         parent: parent === root ? null : selectors[0].slice(0, selectors[0].lastIndexOf(' > ')),
-        selectors: [...new Set([tag, typed, ...classSelectors, similar, exact])],
+        selectors: candidates,
+        nativeCounts: Object.fromEntries(candidates.map(selector =>
+            [selector, parent.querySelectorAll(selector).length])),
     };
 }

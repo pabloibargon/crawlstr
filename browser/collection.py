@@ -54,8 +54,13 @@ def compile_collection(
         )
         if parent_match["matched"] == 1:
             for selector in structure["selectors"]:
-                items = parent.locator(selector).filter(visible=True)
-                logger.info("Trying collection selector: %s", selector)
+                candidate = parent.locator(selector)
+                logger.info(
+                    "Trying collection selector: %s | unfiltered native matches: %d | "
+                    "unfiltered Playwright matches: %d",
+                    selector, structure["nativeCounts"][selector], candidate.count(),
+                )
+                items = candidate.filter(visible=True)
                 match = browser.evaluate_all(
                     "matches_information_group", members, locator=items,
                 )
