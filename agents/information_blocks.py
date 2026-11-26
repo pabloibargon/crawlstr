@@ -13,7 +13,7 @@ def find_information_blocks(
 ) -> list[str]:
     body = page.locator("body")
     groups: list[list[str]] = body.evaluate(
-        """(root, maxGroups) => {
+        r"""(root, {maxGroups, maxExampleLength}) => {
             function selector(element) {
                 const indices = [];
                 while (element !== root) {
@@ -32,38 +32,58 @@ def find_information_blocks(
                     !element.closest('[aria-hidden="true"]'));
             const scope = main ?? root;
             const groups = [];
+            const texts = new Map();
             for (const parent of [scope, ...scope.querySelectorAll('*')]) {
                 if (parent.children.length < 2 || parent.closest(chrome)) continue;
 
-                const siblings = new Map();
+                const exact = new Map();
+                const similar = new Map();
                 for (const child of parent.children) {
-                    if (child.matches(chrome)) continue;
-                    const signature = JSON.stringify([
-                        child.localName,
-                        child.getAttribute('role'),
-                        Array.from(child.children, node => node.localName),
-                    ]);
-                    if (!siblings.has(signature)) siblings.set(signature, []);
-                    siblings.get(signature).push(child);
+                    if (child.matches(chrome) ||
+                        !child.getClientRects().length ||
+                        getComputedStyle(child).visibility !== 'visible' ||
+                        child.closest('[aria-hidden="true"]')) continue;
+                    const text = child.innerText?.trim().replace(/\s+/g, ' ');
+                    if (!text) continue;
+                    texts.set(child, text);
+
+                    const role = [child.localName, child.getAttribute('role')];
+                    const children = Array.from(child.children, node => node.localName);
+                    for (const [map, signature] of [
+                        [exact, JSON.stringify([...role, children])],
+                        [similar, JSON.stringify([...role, children[0] ?? null])],
+                    ]) {
+                        if (!map.has(signature)) map.set(signature, []);
+                        map.get(signature).push(child);
+                    }
                 }
 
-                for (const members of siblings.values()) {
-                    if (members.length < 2) continue;
-                    const visible = members.filter(element =>
-                        element.getClientRects().length > 0 &&
-                        getComputedStyle(element).visibility === 'visible' &&
-                        !element.closest('[aria-hidden="true"]') &&
-                        element.innerText?.trim()
-                    );
-                    if (visible.length >= 2) groups.push(visible);
+                const exactSizes = new Map();
+                for (const members of exact.values()) {
+                    exactSizes.set(members[0], members.length);
+                    if (members.length >= 2) groups.push(members);
+                }
+                for (const members of similar.values()) {
+                    // Keep relaxed groups only when they add a new candidate.
+                    if (members.length >= 2 &&
+                        members.length !== exactSizes.get(members[0])) {
+                        groups.push(members);
+                    }
                 }
             }
 
-            return groups.sort((a, b) => b.length - a.length)
+            // Repeated copies of the same field contribute little information.
+            // Cap each distinct item's contribution at the example budget.
+            return groups.map(group => ({
+                group,
+                score: [...new Set(group.map(element => texts.get(element)))]
+                    .reduce((sum, text) => sum + Math.min(text.length, maxExampleLength), 0),
+            }))
+                .sort((a, b) => b.score - a.score || b.group.length - a.group.length)
                 .slice(0, maxGroups)
-                .map(group => group.map(selector));
+                .map(({group}) => group.map(selector));
         }""",
-        MAX_GROUPS,
+        {"maxGroups": MAX_GROUPS, "maxExampleLength": MAX_EXAMPLE_LENGTH},
     )
 
     print(f"\n--- Discovering information blocks: {description} ---")
@@ -106,6 +126,8 @@ def find_information_blocks(
         ),
     )
     if choice == "none":
+        first = next(iter(candidates))
+        print(f"Highest-ranked structural candidate ({first}):\n{criteria[first]}")
         return []
 
     selected = candidates[choice]
