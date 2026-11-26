@@ -1,7 +1,9 @@
 from urllib.parse import urldefrag
 
-from browser import Action, AgentBrowser, AgentBrowserException, Candidate
+from browser import Action, AgentBrowser, Candidate
 from decision import DecisionClient
+
+from .actions import choose_action, execute_action
 
 
 def navigate(
@@ -22,14 +24,6 @@ def navigate(
 
     url = browser.page.url
     action_context = (urldefrag(url).url, browser.view)
-    state = {
-        "goal": f"Reach a page containing individual items matching: {description}",
-        "url": url,
-        "scope": "full page" if browser.is_root else "element",
-        "page": browser.view,
-        "recent_actions": history[-6:],
-    }
-
     available = browser.candidates(excluded_urls=exhausted_urls)
     candidates = {
         key: candidate
@@ -84,9 +78,12 @@ def navigate(
     if len(candidates) == 1:
         choice = next(iter(candidates))
     else:
-        choice = client.decide(
-            state=state,
-            criteria={key: candidate.description for key, candidate in candidates.items()},
+        choice = choose_action(
+            client,
+            browser,
+            f"Reach a page containing individual items matching: {description}",
+            history,
+            candidates,
             instructions=(
                 "Select the next browser action that brings you closer to a page "
                 "listing actual individual items of the requested kind. No matching "
@@ -115,15 +112,11 @@ def navigate(
     if action.verb != "reset":
         attempted_actions.add((*action_context, choice))
 
-    try:
-        outcome = browser.act(
-            action, follow_unchanged_link=candidate.description.startswith('Click link "')
-        )
-    except AgentBrowserException as exc:
-        outcome = str(exc)
-        if exc.__cause__ is not None:
-            print(exc.__cause__)
-
-    print(f"Action outcome: {outcome}")
-    history.append({"url": url, "action": candidate.description, "outcome": outcome})
+    execute_action(
+        browser,
+        action,
+        candidate.description,
+        history,
+        follow_unchanged_link=candidate.description.startswith('Click link "'),
+    )
     return action

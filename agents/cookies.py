@@ -1,5 +1,7 @@
-from browser import AgentBrowser, AgentBrowserException, Candidate, FinishStatus
+from browser import AgentBrowser, Candidate, FinishStatus
 from decision import DecisionClient
+
+from .actions import choose_action, execute_action
 
 GOAL = "Remove the cookie banner by accepting cookies."
 
@@ -14,14 +16,6 @@ def accept_cookies(
 
         print(f"\n--- Step {step + 1} ---")
         print(browser.view)
-
-        state = {
-            "goal": GOAL,
-            "url": browser.page.url,
-            "scope": "full page" if browser.is_root else "element",
-            "page": browser.view,
-            "recent_actions": history[-6:],
-        }
 
         candidates = browser.candidates()
         if browser.is_root:
@@ -39,9 +33,12 @@ def accept_cookies(
                     "A control for reopening cookie preferences is not a banner."
                 ),
             )
-        choice = client.decide(
-            state=state,
-            criteria={key: candidate.description for key, candidate in candidates.items()},
+        choice = choose_action(
+            client,
+            browser,
+            GOAL,
+            history,
+            candidates,
             instructions=(
                 "Select the best next browser action to achieve the goal. "
                 "Use only current element references. Click interactive elements "
@@ -63,18 +60,8 @@ def accept_cookies(
             print(f"Finished: {action.status}")
             return action
 
-        try:
-            outcome = browser.act(action)
-        except AgentBrowserException as exc:
-            outcome = str(exc)
+        if not execute_action(browser, action, candidate.description, history):
             browser.reset()
-
-        history.append(
-            {
-                "action": candidate.description,
-                "outcome": outcome,
-            }
-        )
 
     print("Maximum number of steps reached")
     return FinishStatus(status="failed")
