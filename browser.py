@@ -6,7 +6,7 @@ from time import monotonic
 from typing import Literal
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Error, Locator, Page, Response, sync_playwright
+from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
 
 from aria_tree import view
@@ -56,10 +56,11 @@ class AgentBrowser:
         self.failed_urls: set[str] = set()
         self.rate_limited_hosts: set[str] = set()
         page.on("response", self._on_response)
+        self.view = ""
         self._references: dict[int, Locator] = {}
+        self._available_actions: dict[tuple[str, int], str] = {}
         self._current_loc = self.page.locator("body")
         self.is_root = True
-        self.update_view()
 
     def _on_response(self, response: Response) -> None:
         request = response.request
@@ -71,9 +72,23 @@ class AgentBrowser:
             self.document_response = response
 
     def update_view(self):
-        self.view, self._references, self._available_actions = view(
-            self._current_loc, expanded=not self.is_root
-        )
+        for attempt in range(3):
+            try:
+                self.view, self._references, self._available_actions = view(
+                    self._current_loc, expanded=not self.is_root
+                )
+                return
+            except Error as exc:
+                if not (
+                    isinstance(exc, TimeoutError)
+                    or str(exc).startswith("Locator.normalize: No element matching")
+                ):
+                    raise
+                if attempt == 2:
+                    raise
+                print("ARIA view could not be resolved; rebuilding from the full page")
+                self.reset()
+                self.page.wait_for_timeout(250)
 
     def reset(self):
         self._current_loc = self.page.locator("body")

@@ -1,7 +1,5 @@
 from urllib.parse import urldefrag
 
-from playwright.sync_api import TimeoutError
-
 from browser import Action, AgentBrowser, AgentBrowserException, Candidate
 from decision import DecisionClient
 
@@ -17,11 +15,7 @@ def navigate(
     exhausted_urls: set[str],
     previous_url: str | None,
 ) -> Action | None:
-    try:
-        browser.update_view()
-    except TimeoutError:
-        browser.reset()
-        browser.update_view()
+    browser.update_view()
 
     print(f"\n--- Navigating towards: {description} ---")
     print(browser.view)

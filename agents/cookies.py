@@ -1,5 +1,3 @@
-from playwright.sync_api import TimeoutError
-
 from browser import AgentBrowser, AgentBrowserException, Candidate, FinishStatus
 from decision import DecisionClient
 
@@ -12,11 +10,7 @@ def accept_cookies(
     history = []
 
     for step in range(max_steps):
-        try:
-            browser.update_view()
-        except TimeoutError:
-            browser.reset()
-            browser.update_view()
+        browser.update_view()
 
         print(f"\n--- Step {step + 1} ---")
         print(browser.view)
