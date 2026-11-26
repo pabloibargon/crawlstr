@@ -80,8 +80,8 @@ def _split(
         yield items[0], loc
 
 
-def _preview(items: list) -> str:
-    pending = deque(items)
+def _preview_labels(items: list, *, reverse: bool = False) -> list[str]:
+    pending = deque(reversed(items) if reverse else items)
     labels = []
     while pending and len(labels) < 4:
         item = pending.popleft()
@@ -91,7 +91,7 @@ def _preview(items: list) -> str:
             name, value = str(item), None
 
         if isinstance(value, list):
-            pending.extend(value)
+            pending.extend(reversed(value) if reverse else value)
 
         role, _, label = name.partition(" ")
         if role == "text" and isinstance(value, str):
@@ -105,7 +105,17 @@ def _preview(items: list) -> str:
         if label and label not in labels:
             labels.append(label)
 
-    return "; ".join(labels)
+    return labels
+
+
+def _preview(items: list) -> str:
+    first = _preview_labels(items)
+    if len(first) < 4:
+        return "; ".join(first)
+
+    head = first[:2]
+    tail = [label for label in _preview_labels(items, reverse=True) if label not in head][:2]
+    return "; ".join([*head, *reversed(tail)])
 
 
 def _single_listitem_content(item: object) -> list | None:
