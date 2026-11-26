@@ -5,3 +5,4 @@ llm:
 
 agent:
   max_steps: 20
+  information_description: funding opportunities

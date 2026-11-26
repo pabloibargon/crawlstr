@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from aria_tree import view
 from decision import DecisionClient
+from information_blocks import find_information_blocks
 
 ActionVerb = Literal["click", "inspect", "reset"]
 
@@ -203,7 +204,9 @@ def main() -> None:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
     llm = config["llm"]
-    max_steps = config.get("agent", {}).get("max_steps", 20)
+    agent = config.get("agent", {})
+    max_steps = agent.get("max_steps", 20)
+    description = agent.get("information_description", "funding opportunities")
 
     url = (
         "https://ec.europa.eu/info/funding-tenders/opportunities/"
@@ -219,7 +222,15 @@ def main() -> None:
     ):
         client = DecisionClient(http, llm["model"])
 
-        accept_cookies(client, browser, max_steps)
+        status = accept_cookies(client, browser, max_steps)
+        if status.status == "failed":
+            return
+
+        blocks = find_information_blocks(browser.page, client, description)
+        print(f"Found {len(blocks)} information blocks")
+        for index, block in enumerate(blocks, start=1):
+            print(f"\n--- Block {index} ---")
+            print(block)
 
 
 if __name__ == "__main__":
