@@ -1,11 +1,11 @@
 import logging
 from dataclasses import dataclass
 
-from playwright.sync_api import Error, Locator
+from playwright.sync_api import Locator
 
 from browser import AgentBrowser
 from browser.aria import role_summary
-from browser.collection import CompiledCollection, RecordPage, compile_collection
+from browser.collection import CollectionExtraction, extract_collection
 from browser.js import load
 from decision import DecisionClient
 
@@ -16,9 +16,9 @@ MAX_EXAMPLE_LENGTH = 750
 
 
 @dataclass(frozen=True)
-class DiscoveredInformation:
-    page: RecordPage
-    collection: CompiledCollection | None
+class GroupCandidate:
+    selectors: list[str]
+    description: str
 
 
 def example_text(locator: Locator) -> str:
@@ -72,7 +72,7 @@ def find_information_blocks(
     *,
     record_definition: str | None = None,
     record_exclusions: list[str] | None = None,
-) -> DiscoveredInformation | None:
+) -> CollectionExtraction | None:
     page = browser.page
     body = page.locator("body")
     state = {
@@ -89,8 +89,7 @@ def find_information_blocks(
                                          for group in groups])
 
     logger.info("Discovering information blocks: %s", description)
-    candidates = {}
-    criteria = {}
+    candidates: dict[str, GroupCandidate] = {}
 
     for index, selectors in enumerate(groups, start=1):
         examples = [
@@ -101,11 +100,13 @@ def find_information_blocks(
             continue
 
         key = f"group_{index}"
-        candidates[key] = selectors
-        criteria[key] = (
-            f"Group of {len(selectors)} elements.\n"
-            f"Example 1:\n{examples[0]}\n"
-            f"Example 2:\n{examples[1]}"
+        candidates[key] = GroupCandidate(
+            selectors=selectors,
+            description=(
+                f"Group of {len(selectors)} elements.\n"
+                f"Example 1:\n{examples[0]}\n"
+                f"Example 2:\n{examples[1]}"
+            ),
         )
         preview = " ".join(examples[0].split())[:150]
         logger.info("%s: %d blocks | %s", key, len(selectors), preview)
@@ -121,7 +122,7 @@ def find_information_blocks(
         else:
             choice = client.decide(
                 state=state,
-                criteria=criteria,
+                criteria={key: group.description for key, group in candidates.items()},
                 instructions=(
                     "Select the group whose elements best match the record definition "
                     "and avoid the record exclusions. "
@@ -135,7 +136,7 @@ def find_information_blocks(
                 ),
             )
 
-        selected = candidates[choice]
+        selected = candidates[choice].selectors
         sample_indices = sorted({0, len(selected) // 2, len(selected) - 1})
         examples = [
             example_text(body.locator(selected[index]))
@@ -147,23 +148,9 @@ def find_information_blocks(
             if not validate_example(client, state, example):
                 logger.info("Rejected %s: member %d", choice, index + 1)
                 del candidates[choice]
-                del criteria[choice]
                 break
         else:
-            collection = compile_collection(body, selected)
-            if collection is not None:
-                try:
-                    identities = collection.identities()
-                    if len(identities) == len(selected):
-                        record_page = collection.read_page(identities)
-                        if record_page is not None:
-                            return DiscoveredInformation(record_page, collection)
-                    logger.warning("Compiled collection changed during initial extraction")
-                except Error as exc:
-                    logger.warning("Could not extract the compiled collection: %s", exc)
-
-            blocks = [body.locator(selector).aria_snapshot() for selector in selected]
-            return DiscoveredInformation(RecordPage(blocks, []), None)
+            return extract_collection(body, selected)
 
     logger.info("No matching information group after validation")
     return None

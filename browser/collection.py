@@ -4,8 +4,8 @@ from time import monotonic
 
 from playwright.sync_api import Error, Locator
 
-from .js import load
 from .document import BrowserDocument
+from .js import load
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,6 @@ class CompiledCollection:
         if len(blocks) != len(identities) or self.identities() != identities:
             return None
         return RecordPage(blocks=blocks, identities=identities)
-
 
     def wait_for_change(
         self,
@@ -134,3 +133,27 @@ def compile_collection(
 
     logger.warning("No reusable locator matched the exact discovered collection")
     return None
+
+
+@dataclass(frozen=True)
+class CollectionExtraction:
+    page: RecordPage
+    collection: CompiledCollection | None
+
+
+def extract_collection(body: Locator, members: list[str]) -> CollectionExtraction:
+    """Compile validated members, falling back to their original snapshots."""
+    collection = compile_collection(body, members)
+    if collection is not None:
+        try:
+            identities = collection.identities()
+            if len(identities) == len(members):
+                record_page = collection.read_page(identities)
+                if record_page is not None:
+                    return CollectionExtraction(record_page, collection)
+            logger.warning("Compiled collection changed during initial extraction")
+        except Error as exc:
+            logger.warning("Could not extract the compiled collection: %s", exc)
+
+    blocks = [body.locator(selector).aria_snapshot() for selector in members]
+    return CollectionExtraction(RecordPage(blocks, []), None)
