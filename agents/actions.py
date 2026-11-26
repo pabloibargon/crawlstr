@@ -1,3 +1,4 @@
+import json
 import logging
 
 from browser import Action, AgentBrowser, AgentBrowserException, Candidate
@@ -15,13 +16,28 @@ def choose_action(
     *,
     instructions: str,
 ) -> str:
+    recent_actions = []
+    if client.history_token_budget > 0:
+        for index in range(len(history) - 1, -1, -1):
+            suffix = history[index:]
+            content = json.dumps(suffix, ensure_ascii=False)
+            if client.count_tokens(content) > client.history_token_budget:
+                break
+            recent_actions = suffix
+
+    logger.debug(
+        "Including %d/%d recent actions within history budget of %d tokens",
+        len(recent_actions),
+        len(history),
+        client.history_token_budget,
+    )
     return client.decide(
         state={
             "goal": goal,
             "url": browser.page.url,
             "scope": "full page" if browser.is_root else "element",
             "page": browser.view,
-            "recent_actions": history[-6:],
+            "recent_actions": recent_actions,
         },
         criteria={key: candidate.description for key, candidate in candidates.items()},
         instructions=instructions,

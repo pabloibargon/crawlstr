@@ -46,6 +46,7 @@ def main() -> None:
             http,
             llm["model"],
             trace_path=config_path.parent / trace_path if trace_path else None,
+            history_token_budget=llm.get("history_token_budget", 512),
         )
 
         browser.retry_rate_limited_document()

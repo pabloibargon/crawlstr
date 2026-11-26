@@ -14,12 +14,41 @@ class DecisionClient:
         model: str,
         *,
         trace_path: Path | None = None,
+        history_token_budget: int = 512,
     ):
         self.client = client
         self.model = model
         self.trace_path = trace_path
+        self.history_token_budget = history_token_budget
+        self._tokenizer_available = True
         if trace_path is not None:
             trace_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def count_tokens(self, content: str) -> int:
+        if self._tokenizer_available:
+            try:
+                response = self.client.post(
+                    self.client.base_url.join("../tokenize"),
+                    json={
+                        "model": self.model,
+                        "content": content,
+                        "add_special": False,
+                        "parse_special": False,
+                    },
+                )
+                response.raise_for_status()
+                tokens = response.json()["tokens"]
+                if not isinstance(tokens, list):
+                    raise ValueError("Invalid tokenizer response")
+                return len(tokens)
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                self._tokenizer_available = False
+                logger.warning(
+                    "Tokenizer unavailable; using conservative UTF-8 byte counts: %s",
+                    exc,
+                )
+
+        return len(content.encode("utf-8"))
 
     def decide(
         self,

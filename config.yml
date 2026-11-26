@@ -6,6 +6,7 @@ llm:
   model: d1-3b
   timeout: 60
   decision_trace: decision-trace.jsonl
+  history_token_budget: 512
 
 agent:
   start_url: https://ec.europa.eu/
