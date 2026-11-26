@@ -56,20 +56,20 @@ def accept_cookies(
     plan = plans.get(origin)
     if plan is not None:
         try:
-            available = plan[0].count() == 1 and plan[0].is_visible()
-        except Error:
-            available = False
-        if available:
-            if _replay(browser, plan):
-                logger.info("Compiled cookie sequence completed")
-                return FinishStatus(status="success")
-            plans.pop(origin, None)
-            if browser.page.url != url or set(browser.page.context.pages) != pages:
-                return FinishStatus(status="failed")
-            if browser.document_response is not None and browser.document_response.status >= 400:
-                return FinishStatus(status="failed")
-            logger.info("Rediscovering cookie actions after incomplete replay")
-        # Absence of a learned control is not proof that there is no cookie prompt.
+            if _hidden(plan[0]):
+                logger.info("Compiled cookie target absent after successful consent; skipping cookie discovery")
+                return FinishStatus(status="not found")
+        except Error as exc:
+            logger.warning("Could not check compiled cookie target: %s", exc)
+        if _replay(browser, plan):
+            logger.info("Compiled cookie sequence completed")
+            return FinishStatus(status="success")
+        plans.pop(origin, None)
+        if browser.page.url != url or set(browser.page.context.pages) != pages:
+            return FinishStatus(status="failed")
+        if browser.document_response is not None and browser.document_response.status >= 400:
+            return FinishStatus(status="failed")
+        logger.info("Rediscovering cookie actions after incomplete replay")
 
     history = []
     clicks: list[Locator] = []
