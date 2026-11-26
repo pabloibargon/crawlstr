@@ -9,6 +9,7 @@ from decision import DecisionClient
 from .cookies import accept_cookies
 from .information_blocks import find_information_blocks
 from .navigation import navigate
+from .pagination import advance_page
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,95 @@ def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> 
     return True
 
 
+def collect_paginated_blocks(
+    client: DecisionClient,
+    browser: AgentBrowser,
+    description: str,
+    blocks: list[str],
+    *,
+    max_pages: int,
+    max_agent_steps: int,
+    record_definition: str | None,
+    record_exclusions: list[str] | None,
+) -> list[str]:
+    collected = list(blocks)
+    seen = set(blocks)
+    history = []
+
+    for page_number in range(2, max_pages + 1):
+        try:
+            before = browser.evaluate("dom_state")
+            document = (urlsplit(browser.page.url)[:2], browser.document_response)
+            if not advance_page(
+                client, browser, description, history, max_steps=max_agent_steps
+            ):
+                break
+
+            try:
+                browser.wait_for_dom_change(before, timeout=3000)
+            except TimeoutError:
+                logger.warning("Pagination did not change the page; stopping")
+                break
+
+            dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            if browser.retry_rate_limited_document():
+                dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            response = browser.document_response
+            if response is not None and response.status >= 400:
+                logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
+                break
+
+            if document != (urlsplit(browser.page.url)[:2], response):
+                browser.reset()
+                status = accept_cookies(client, browser, max_agent_steps)
+                if status.status == "failed":
+                    logger.warning("Cookie check failed during pagination; stopping")
+                    break
+                dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+                response = browser.document_response
+                if response is not None and response.status >= 400:
+                    logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
+                    break
+
+            if dom == before:
+                logger.warning("Pagination returned to the same page; stopping")
+                break
+
+            logger.info("Discovering information blocks on page %d/%d", page_number, max_pages)
+            page_blocks = find_information_blocks(
+                browser,
+                client,
+                description,
+                record_definition=record_definition,
+                record_exclusions=record_exclusions,
+            )
+        except Error as exc:
+            logger.warning("Browser error during pagination: %s", exc)
+            break
+
+        if not page_blocks:
+            logger.info("No matching information blocks on the next page; stopping pagination")
+            break
+
+        count = len(collected)
+        for block in page_blocks:
+            if block not in seen:
+                collected.append(block)
+                seen.add(block)
+
+        if len(collected) == count:
+            logger.info("Pagination returned no new information blocks; stopping")
+            break
+
+        logger.info("Collected %d new information blocks from page %d (%d total)",
+                    len(collected) - count, page_number, len(collected))
+    else:
+        if max_pages > 1:
+            logger.info("Maximum pagination page count reached: %d", max_pages)
+
+    return collected
+
+
 def find_or_navigate(
     client: DecisionClient,
     browser: AgentBrowser,
@@ -56,7 +146,8 @@ def find_or_navigate(
     *,
     search_queries: list[str],
     max_steps: int,
-    max_cookie_steps: int,
+    max_agent_steps: int,
+    max_pagination_pages: int = 20,
     record_definition: str | None = None,
     record_exclusions: list[str] | None = None,
 ) -> list[str]:
@@ -100,7 +191,7 @@ def find_or_navigate(
         if document != cookie_document:
             logger.info("Checking cookies at %s", page.url)
             browser.reset()
-            status = accept_cookies(client, browser, max_cookie_steps)
+            status = accept_cookies(client, browser, max_agent_steps)
             if status.status == "failed":
                 return []
 
@@ -134,7 +225,16 @@ def find_or_navigate(
                 record_exclusions=record_exclusions,
             )
             if blocks:
-                return blocks
+                return collect_paginated_blocks(
+                    client,
+                    browser,
+                    description,
+                    blocks,
+                    max_pages=max_pagination_pages,
+                    max_agent_steps=max_agent_steps,
+                    record_definition=record_definition,
+                    record_exclusions=record_exclusions,
+                )
 
         if stopped or step == max_steps:
             break

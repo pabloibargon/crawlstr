@@ -25,5 +25,6 @@ agent:
   search_queries:
     - funding opportunities
   max_navigation_steps: 20
+  max_pagination_pages: 20
   action_interval_seconds: 3.0
   max_retry_after_seconds: 60.0

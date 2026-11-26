@@ -62,7 +62,8 @@ def main() -> None:
             record_definition=agent.get("record_definition"),
             record_exclusions=agent.get("record_exclusions"),
             max_steps=agent.get("max_navigation_steps", 20),
-            max_cookie_steps=max_steps,
+            max_agent_steps=max_steps,
+            max_pagination_pages=agent.get("max_pagination_pages", 20),
         )
         logger.info("Found %d information blocks", len(blocks))
         for index, block in enumerate(blocks, start=1):
