@@ -1,12 +1,21 @@
 import logging
 from dataclasses import dataclass
+from time import monotonic
 
 from playwright.sync_api import Error, Locator
 
 from .js import load
-from .session import AgentBrowser
+from .document import BrowserDocument
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RecordPage:
+    """An ordered extraction paired with the identities used for deduplication."""
+
+    blocks: list[str]
+    identities: list[str]
 
 
 @dataclass(frozen=True)
@@ -14,25 +23,73 @@ class CompiledCollection:
     parent: Locator
     items: Locator
 
-    def identities(self, browser: AgentBrowser) -> list[str]:
+    def identities(self) -> list[str]:
         if self.parent.count() != 1:
             return []
         identities = self.items.evaluate_all(load("collection_identities"))
         return identities if all(identities) else []
 
-    def read(self) -> list[str]:
+    def read_page(self, identities: list[str]) -> RecordPage | None:
         if self.parent.count() != 1:
             logger.warning("Compiled collection parent is missing or ambiguous")
-            return []
+            return None
 
         blocks = [item.aria_snapshot(timeout=3000) for item in self.items.all()]
-        return blocks if all(block.strip() for block in blocks) else []
+        if not all(block.strip() for block in blocks):
+            return None
+        if len(blocks) != len(identities) or self.identities() != identities:
+            return None
+        return RecordPage(blocks=blocks, identities=identities)
+
+
+    def wait_for_change(
+        self,
+        document: BrowserDocument,
+        previous_ids: list[str],
+        seen: set[str],
+    ) -> list[str]:
+        deadline = monotonic() + 10.0
+        previous = set(previous_ids)
+        origin = document.origin
+        response = document.response
+        stable_ids: list[str] = []
+        stable_since = 0.0
+        current_ids: list[str] = []
+
+        while monotonic() < deadline:
+            if (
+                document.origin != origin
+                or document.response is not response
+            ):
+                logger.warning("Document changed while waiting for the compiled collection")
+                return []
+
+            current_ids = self.identities()
+            now = monotonic()
+            if current_ids and set(current_ids) != previous and not seen.issuperset(current_ids):
+                if current_ids != stable_ids:
+                    stable_ids = current_ids
+                    stable_since = now
+                elif now - stable_since >= 1.0:
+                    return current_ids
+            else:
+                stable_ids = []
+
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            document.page.wait_for_timeout(min(200, remaining * 1000))
+
+        logger.info(
+            "Timed out waiting for a stable collection change; matched %d records, %d unseen",
+            len(current_ids), len(set(current_ids) - seen),
+        )
+        return []
 
 
 def compile_collection(
-    browser: AgentBrowser, members: list[str]
+    body: Locator, members: list[str]
 ) -> CompiledCollection | None:
-    body = browser.page.locator("body")
     try:
         structure = body.evaluate(load("collection_selectors"), members)
         if "error" in structure:

@@ -1,69 +1,18 @@
 import logging
 from urllib.parse import urldefrag, urlsplit
 
-from playwright.sync_api import Error, TimeoutError
+from playwright.sync_api import TimeoutError
 
 from browser import AgentBrowser
 from decision import DecisionClient
 
 from .actions import ActionHistory
 from .cookies import CookieConsent
-from .information_blocks import DiscoveredInformation, find_information_blocks
+from .information_blocks import find_information_blocks
 from .navigation import navigate
-from .pagination import advance_page
+from .pagination import PaginationAgent
 
 logger = logging.getLogger(__name__)
-
-
-def collect_paginated_blocks(
-    client: DecisionClient,
-    browser: AgentBrowser,
-    description: str,
-    discovery: DiscoveredInformation,
-    *,
-    max_pages: int,
-    max_agent_steps: int,
-    cookies: CookieConsent,
-) -> list[str]:
-    collected = list(discovery.blocks)
-    collection = discovery.collection
-    if max_pages <= 1 or collection is None:
-        return collected
-
-    history = ActionHistory()
-    compiled = None
-    previous_blocks = discovery.blocks
-    previous_ids = discovery.identities
-    seen = set(previous_ids)
-
-    for page_number in range(2, max_pages + 1):
-        try:
-            result = advance_page(
-                client, browser, description, collection, previous_ids,
-                previous_blocks, seen, history,
-                compiled=compiled, cookies=cookies,
-                max_steps=max_agent_steps,
-            )
-        except Error as exc:
-            logger.warning("Browser error during pagination: %s", exc)
-            break
-        if result is None:
-            break
-
-        count = len(collected)
-        for identity, block in zip(result.identities, result.blocks):
-            if identity not in seen:
-                seen.add(identity)
-                collected.append(block)
-        compiled = result.pagination
-        previous_ids = result.identities
-        previous_blocks = result.blocks
-        logger.info("Collected %d new information blocks from page %d (%d total)",
-                    len(collected) - count, page_number, len(collected))
-    else:
-        logger.info("Maximum pagination page count reached: %d", max_pages)
-
-    return collected
 
 
 def find_or_navigate(
@@ -94,7 +43,7 @@ def find_or_navigate(
         if dom != last_checked_dom:
             dom = browser.document.wait_for_stable_dom(dom)
         if step < max_steps and browser.retry_rate_limited_document():
-            dom = browser.document.wait_for_stable_dom(browser.document.dom_state())
+            dom = browser.document.stabilize()
         response = browser.document.response
         if response is not None and response.status >= 400:
             logger.warning("Navigation failed: HTTP %s at %s", response.status, response.url)
@@ -123,7 +72,7 @@ def find_or_navigate(
             if status.status == "failed":
                 return []
 
-            dom = browser.document.wait_for_stable_dom(browser.document.dom_state())
+            dom = browser.document.stabilize()
             if (
                 browser.document.response is not None
                 and browser.document.response.status >= 400
@@ -153,15 +102,12 @@ def find_or_navigate(
                 record_exclusions=record_exclusions,
             )
             if discovery is not None:
-                return collect_paginated_blocks(
-                    client,
-                    browser,
-                    description,
-                    discovery,
-                    max_pages=max_pagination_pages,
-                    max_agent_steps=max_agent_steps,
-                    cookies=cookies,
+                if discovery.collection is None or max_pagination_pages <= 1:
+                    return list(discovery.page.blocks)
+                pagination = PaginationAgent(
+                    client, browser, description, discovery.collection, cookies, max_agent_steps,
                 )
+                return pagination.collect(discovery.page, max_pagination_pages)
 
         if stopped or step == max_steps:
             break

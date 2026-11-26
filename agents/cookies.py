@@ -28,7 +28,7 @@ def _replay(browser: AgentBrowser, clicks: tuple[Locator, ...]) -> bool:
                 return False
             logger.info("Replaying compiled cookie click: %s", locator)
             browser.click(locator)
-            browser.document.wait_for_stable_dom(browser.document.dom_state())
+            browser.document.stabilize()
             if browser.page.url != url or set(browser.page.context.pages) != pages:
                 logger.warning("Compiled cookie action left its original page")
                 return False

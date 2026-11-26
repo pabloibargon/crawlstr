@@ -5,7 +5,7 @@ from playwright.sync_api import Error, Locator
 
 from browser import AgentBrowser
 from browser.aria import role_summary
-from browser.collection import CompiledCollection, compile_collection
+from browser.collection import CompiledCollection, RecordPage, compile_collection
 from browser.js import load
 from decision import DecisionClient
 
@@ -17,9 +17,8 @@ MAX_EXAMPLE_LENGTH = 750
 
 @dataclass(frozen=True)
 class DiscoveredInformation:
-    blocks: list[str]
+    page: RecordPage
     collection: CompiledCollection | None
-    identities: list[str]
 
 
 def example_text(locator: Locator) -> str:
@@ -151,23 +150,20 @@ def find_information_blocks(
                 del criteria[choice]
                 break
         else:
-            collection = compile_collection(browser, selected)
+            collection = compile_collection(body, selected)
             if collection is not None:
                 try:
-                    identities = collection.identities(browser)
+                    identities = collection.identities()
                     if len(identities) == len(selected):
-                        blocks = collection.read()
-                        if (
-                            len(blocks) == len(identities)
-                            and collection.identities(browser) == identities
-                        ):
-                            return DiscoveredInformation(blocks, collection, identities)
+                        record_page = collection.read_page(identities)
+                        if record_page is not None:
+                            return DiscoveredInformation(record_page, collection)
                     logger.warning("Compiled collection changed during initial extraction")
                 except Error as exc:
                     logger.warning("Could not extract the compiled collection: %s", exc)
 
             blocks = [body.locator(selector).aria_snapshot() for selector in selected]
-            return DiscoveredInformation(blocks, None, [])
+            return DiscoveredInformation(RecordPage(blocks, []), None)
 
     logger.info("No matching information group after validation")
     return None

@@ -64,6 +64,9 @@ class BrowserDocument:
             dom = self.dom_state()
         return dom
 
+    def stabilize(self) -> list[str]:
+        return self.wait_for_stable_dom(self.dom_state())
+
     def _on_response(self, response: Response) -> None:
         request = response.request
         if (
