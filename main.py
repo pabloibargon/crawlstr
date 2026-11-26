@@ -36,7 +36,12 @@ def main() -> None:
         if status.status == "failed":
             return
 
-        blocks = find_information_blocks(browser.page, client, description)
+        blocks = find_information_blocks(
+            browser.page,
+            client,
+            description,
+            match_threshold=agent.get("information_match_threshold", 0.7),
+        )
         print(f"Found {len(blocks)} information blocks")
         for index, block in enumerate(blocks, start=1):
             print(f"\n--- Block {index} ---")
