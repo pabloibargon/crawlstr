@@ -6,7 +6,7 @@ from playwright.sync_api import Error, TimeoutError
 from browser import AgentBrowser
 from decision import DecisionClient
 
-from .cookies import accept_cookies
+from .cookies import CookiePlans, accept_cookies
 from .information_blocks import find_information_blocks
 from .navigation import navigate
 from .pagination import advance_page
@@ -22,6 +22,7 @@ def collect_paginated_blocks(
     *,
     max_pages: int,
     max_agent_steps: int,
+    cookie_plans: CookiePlans,
     record_definition: str | None,
     record_exclusions: list[str] | None,
 ) -> list[str]:
@@ -54,7 +55,7 @@ def collect_paginated_blocks(
 
             if document != (urlsplit(browser.page.url)[:2], response):
                 browser.reset()
-                status = accept_cookies(client, browser, max_agent_steps)
+                status = accept_cookies(client, browser, max_agent_steps, plans=cookie_plans)
                 if status.status == "failed":
                     logger.warning("Cookie check failed during pagination; stopping")
                     break
@@ -118,6 +119,7 @@ def find_or_navigate(
     page = browser.page
     browser.reset()
     history = []
+    cookie_plans: CookiePlans = {}
     attempted_actions: set[tuple[str, str, str]] = set()
     exhausted_urls: set[str] = set()
     path: list[str] = []
@@ -155,7 +157,7 @@ def find_or_navigate(
         if document != cookie_document:
             logger.info("Checking cookies at %s", page.url)
             browser.reset()
-            status = accept_cookies(client, browser, max_agent_steps)
+            status = accept_cookies(client, browser, max_agent_steps, plans=cookie_plans)
             if status.status == "failed":
                 return []
 
@@ -196,6 +198,7 @@ def find_or_navigate(
                     discovery.blocks,
                     max_pages=max_pagination_pages,
                     max_agent_steps=max_agent_steps,
+                    cookie_plans=cookie_plans,
                     record_definition=record_definition,
                     record_exclusions=record_exclusions,
                 )

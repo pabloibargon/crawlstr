@@ -1,6 +1,9 @@
 import logging
+from urllib.parse import urlsplit
 
-from browser import AgentBrowser, Candidate, FinishStatus
+from playwright.sync_api import Error, Locator
+
+from browser import AgentBrowser, AgentBrowserException, Candidate, FinishStatus
 from decision import DecisionClient
 
 from .actions import choose_action, execute_action
@@ -10,10 +13,67 @@ logger = logging.getLogger(__name__)
 GOAL = "Remove the cookie banner by accepting cookies."
 
 
+# Plans are local to one browser session and never shared across origins.
+CookiePlans = dict[tuple[str, str], tuple[Locator, ...]]
+
+
+def _hidden(locator: Locator) -> bool:
+    count = locator.count()
+    return count == 0 or (count == 1 and not locator.is_visible())
+
+
+def _replay(browser: AgentBrowser, clicks: tuple[Locator, ...]) -> bool:
+    url = browser.page.url
+    pages = set(browser.page.context.pages)
+    try:
+        for locator in clicks:
+            if locator.count() != 1 or not locator.is_visible() or not locator.is_enabled():
+                logger.info("Compiled cookie target is unavailable: %s", locator)
+                return False
+            logger.info("Replaying compiled cookie click: %s", locator)
+            browser.click(locator)
+            browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            if browser.page.url != url or set(browser.page.context.pages) != pages:
+                logger.warning("Compiled cookie action left its original page")
+                return False
+            if browser.document_response is not None and browser.document_response.status >= 400:
+                return False
+        # Reproduce the observed postcondition of the successful cookie sequence.
+        clicks[-1].wait_for(state="hidden", timeout=3000)
+        return _hidden(clicks[-1])
+    except (Error, AgentBrowserException) as exc:
+        logger.warning("Compiled cookie sequence could not be replayed: %s", exc)
+        return False
+
+
 def accept_cookies(
-    client: DecisionClient, browser: AgentBrowser, max_steps: int
+    client: DecisionClient, browser: AgentBrowser, max_steps: int, *, plans: CookiePlans
 ) -> FinishStatus:
+    url = browser.page.url
+    origin = urlsplit(url)[:2]
+    pages = set(browser.page.context.pages)
+    browser.reset()
+    plan = plans.get(origin)
+    if plan is not None:
+        try:
+            available = plan[0].count() == 1 and plan[0].is_visible()
+        except Error:
+            available = False
+        if available:
+            if _replay(browser, plan):
+                logger.info("Compiled cookie sequence completed")
+                return FinishStatus(status="success")
+            plans.pop(origin, None)
+            if browser.page.url != url or set(browser.page.context.pages) != pages:
+                return FinishStatus(status="failed")
+            if browser.document_response is not None and browser.document_response.status >= 400:
+                return FinishStatus(status="failed")
+            logger.info("Rediscovering cookie actions after incomplete replay")
+        # Absence of a learned control is not proof that there is no cookie prompt.
+
     history = []
+    clicks: list[Locator] = []
+    compilable = True
 
     for step in range(max_steps):
         browser.update_view()
@@ -62,9 +122,25 @@ def accept_cookies(
 
         if isinstance(action, FinishStatus):
             logger.info("Cookie check finished: %s", action.status)
+            if compilable and clicks and action.status in {"success", "not found"}:
+                try:
+                    if _hidden(clicks[-1]):
+                        plans[origin] = tuple(clicks)
+                        logger.info("Compiled %d cookie clicks for %s", len(clicks), origin)
+                        for locator in clicks:
+                            logger.info("Compiled cookie target: %s", locator)
+                except Error as exc:
+                    logger.warning("Could not confirm compiled cookie postcondition: %s", exc)
             return action
 
-        if not execute_action(browser, action, candidate.description, history):
+        target = browser.action_locator(action) if action.verb == "click" else None
+        if execute_action(browser, action, candidate.description, history):
+            if target is not None:
+                clicks.append(target)
+            if browser.page.url != url or set(browser.page.context.pages) != pages:
+                compilable = False
+        else:
+            compilable = False
             browser.reset()
 
     logger.warning("Maximum number of cookie steps reached")
