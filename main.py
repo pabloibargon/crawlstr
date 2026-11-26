@@ -51,6 +51,8 @@ def find_or_navigate(
         dom = page.evaluate(DOM_STATE)
         if dom != last_checked_dom:
             dom = wait_for_stable_dom(page, dom)
+        if step < max_steps and browser.retry_rate_limited_document():
+            dom = wait_for_stable_dom(page, page.evaluate(DOM_STATE))
         response = browser.document_response
         if response is not None and response.status >= 400:
             print(f"Navigation failed: HTTP {response.status} at {response.url}")
@@ -153,11 +155,14 @@ def main() -> None:
             timeout=llm.get("timeout", 60),
         ) as http,
         AgentBrowser.open(
-            url, action_interval_seconds=agent.get("action_interval_seconds", 3.0)
+            url,
+            action_interval_seconds=agent.get("action_interval_seconds", 3.0),
+            max_retry_after_seconds=agent.get("max_retry_after_seconds", 60.0),
         ) as browser,
     ):
         client = DecisionClient(http, llm["model"])
 
+        browser.retry_rate_limited_document()
         response = browser.document_response
         if response is not None and response.status >= 400:
             print(f"Starting page unavailable: HTTP {response.status} at {response.url}")

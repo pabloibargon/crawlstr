@@ -1,5 +1,7 @@
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from time import monotonic
 from typing import Literal
 from urllib.parse import urlsplit
@@ -43,9 +45,12 @@ class AgentBrowser:
         response: Response | None = None,
         *,
         action_interval_seconds: float = 3.0,
+        max_retry_after_seconds: float = 60.0,
     ):
         self.page = page
         self.action_interval_seconds = action_interval_seconds
+        self.max_retry_after_seconds = max_retry_after_seconds
+        self._retried_rate_limited_urls: set[str] = set()
         self._last_interaction = monotonic()
         self.document_response = response
         self.failed_urls: set[str] = set()
@@ -79,6 +84,55 @@ class AgentBrowser:
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
         self._last_interaction = monotonic()
+
+    def retry_rate_limited_document(self) -> bool:
+        response = self.document_response
+        if (
+            response is None
+            or response.status != 429
+            or response.request.method != "GET"
+            or response.url in self._retried_rate_limited_urls
+        ):
+            return False
+
+        retry_after = response.header_value("retry-after")
+        if retry_after is None:
+            return False
+
+        try:
+            retry_after = retry_after.strip()
+            if retry_after.isascii() and retry_after.isdecimal():
+                delay = int(retry_after)
+            else:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=UTC)
+                delay = max(0.0, (retry_at - datetime.now(UTC)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+        if delay > self.max_retry_after_seconds:
+            print(f"Retry-After {delay:.1f}s exceeds the configured wait limit")
+            return False
+
+        self._retried_rate_limited_urls.add(response.url)
+        print(f"HTTP 429 at {response.url}; Retry-After: waiting {delay:.1f}s")
+        if delay > 0:
+            self.page.wait_for_timeout(delay * 1000)
+        self.throttle()
+
+        try:
+            retried = self.page.reload(wait_until="domcontentloaded")
+        except Error as exc:
+            print(f"Could not retry the rate-limited page: {exc}")
+            return False
+
+        if retried is None:
+            return False
+
+        self.document_response = retried
+        self.reset()
+        return True
 
     def act(self, action: Action) -> str:
         if action.verb == "reset":
@@ -159,13 +213,22 @@ class AgentBrowser:
     @classmethod
     @contextmanager
     def open(
-        cls, url: str, *, action_interval_seconds: float = 3.0
+        cls,
+        url: str,
+        *,
+        action_interval_seconds: float = 3.0,
+        max_retry_after_seconds: float = 60.0,
     ) -> Generator["AgentBrowser", None, None]:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
                 response = page.goto(url, wait_until="domcontentloaded")
-                yield cls(page, response, action_interval_seconds=action_interval_seconds)
+                yield cls(
+                    page,
+                    response,
+                    action_interval_seconds=action_interval_seconds,
+                    max_retry_after_seconds=max_retry_after_seconds,
+                )
             finally:
                 browser.close()
