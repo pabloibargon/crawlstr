@@ -32,11 +32,9 @@ class PageAdvance:
 def _focus_listing(browser: AgentBrowser, collection: CompiledCollection) -> None:
     browser.reset()
     browser.remember_information_groups([collection.items.all()])
-    # Start near the discovered records, including their surrounding controls.
-    # The usual reset action still exposes the entire page.
-    scope = collection.parent.locator("xpath=..")
-    if scope.count() == 1:
-        browser.inspect(scope)
+    # Start inside the record collection's parent. Reset still exposes the full page.
+    if collection.parent.count() == 1:
+        browser.inspect(collection.parent)
 
 
 def _confirm_path_change(
