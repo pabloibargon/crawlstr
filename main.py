@@ -9,7 +9,7 @@ from playwright.sync_api import Error, Page, TimeoutError
 from agents.cookies import accept_cookies
 from agents.information_blocks import find_information_blocks
 from agents.navigation import navigate
-from browser import AgentBrowser, FinishStatus
+from browser import AgentBrowser
 from decision import DecisionClient
 
 DOM_STATE = "() => [location.href, document.body?.innerHTML ?? '']"
@@ -157,7 +157,7 @@ def find_or_navigate(
             exhausted_urls=exhausted_urls,
             previous_url=previous_url,
         )
-        if isinstance(action, FinishStatus):
+        if action is None or action.verb == "back":
             if previous_url is None:
                 stopped = True
                 continue
@@ -184,7 +184,7 @@ def find_or_navigate(
                 pass
 
     if stopped:
-        print("Navigation agent stopped without finding a matching group")
+        print("No navigation actions remain without finding a matching group")
     else:
         print("Maximum number of navigation steps reached")
     return []

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from aria_tree import view
 
-ActionVerb = Literal["click", "inspect", "reset", "search"]
+ActionVerb = Literal["click", "inspect", "reset", "search", "back"]
 
 class AgentBrowserException(Exception):
     pass
