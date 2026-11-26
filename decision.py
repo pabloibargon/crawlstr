@@ -1,7 +1,10 @@
 import json
+import logging
 from pathlib import Path
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class DecisionClient:
@@ -52,8 +55,11 @@ class DecisionClient:
         choice = answer["choice"]
         probability = answer["probabilities"][choice]
 
-        print(f"Decision: {choice}")
-        print(f"Probability: {probability:.2%}")
-        print(f"Confidence: {answer['confidence']:.2%}")
+        logger.info(
+            "Decision: %s | probability: %.2f%% | confidence: %.2f%%",
+            choice,
+            probability * 100,
+            answer["confidence"] * 100,
+        )
 
         return choice

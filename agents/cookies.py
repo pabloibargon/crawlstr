@@ -1,7 +1,11 @@
+import logging
+
 from browser import AgentBrowser, Candidate, FinishStatus
 from decision import DecisionClient
 
 from .actions import choose_action, execute_action
+
+logger = logging.getLogger(__name__)
 
 GOAL = "Remove the cookie banner by accepting cookies."
 
@@ -14,8 +18,8 @@ def accept_cookies(
     for step in range(max_steps):
         browser.update_view()
 
-        print(f"\n--- Step {step + 1} ---")
-        print(browser.view)
+        logger.info("Cookie step %d/%d", step + 1, max_steps)
+        logger.debug("ARIA view:\n%s", browser.view)
 
         candidates = browser.candidates()
         if browser.is_root:
@@ -54,14 +58,14 @@ def accept_cookies(
         candidate = candidates[choice]
 
         action = candidate.action
-        print(action)
+        logger.debug("Selected action: %s", action)
 
         if isinstance(action, FinishStatus):
-            print(f"Finished: {action.status}")
+            logger.info("Cookie check finished: %s", action.status)
             return action
 
         if not execute_action(browser, action, candidate.description, history):
             browser.reset()
 
-    print("Maximum number of steps reached")
+    logger.warning("Maximum number of cookie steps reached")
     return FinishStatus(status="failed")

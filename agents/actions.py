@@ -1,5 +1,9 @@
+import logging
+
 from browser import Action, AgentBrowser, AgentBrowserException, Candidate
 from decision import DecisionClient
+
+logger = logging.getLogger(__name__)
 
 
 def choose_action(
@@ -34,14 +38,16 @@ def execute_action(
 ) -> bool:
     url = browser.page.url
     succeeded = True
+    logger.info("Executing action: %s", description)
     try:
         outcome = browser.act(action, follow_unchanged_link=follow_unchanged_link)
     except AgentBrowserException as exc:
         succeeded = False
         outcome = str(exc)
+        logger.warning("Action failed: %s", outcome)
         if exc.__cause__ is not None:
-            print(exc.__cause__)
-
-    print(f"Action outcome: {outcome}")
+            logger.warning("Browser error: %s", exc.__cause__)
+    else:
+        logger.info("Action outcome: %s", outcome)
     history.append({"url": url, "action": description, "outcome": outcome})
     return succeeded

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -11,6 +12,8 @@ from pydantic import BaseModel
 
 from .aria_tree import view
 from .js import load
+
+logger = logging.getLogger(__name__)
 
 ActionVerb = Literal["click", "inspect", "reset", "search", "back"]
 
@@ -86,7 +89,7 @@ class AgentBrowser:
                     or attempt == 2
                 ):
                     raise
-                print("Document changed while reading DOM state; retrying")
+                logger.warning("Document changed while reading DOM state; retrying")
                 self.page.wait_for_timeout(250)
                 self.page.wait_for_load_state("domcontentloaded", timeout=5000)
 
@@ -129,7 +132,7 @@ class AgentBrowser:
                     raise
                 if attempt == 2:
                     raise
-                print("ARIA view could not be resolved; rebuilding from the full page")
+                logger.warning("ARIA view could not be resolved; rebuilding from the full page")
                 self.reset()
                 self.page.wait_for_timeout(250)
 
@@ -170,11 +173,11 @@ class AgentBrowser:
             return False
 
         if delay > self.max_retry_after_seconds:
-            print(f"Retry-After {delay:.1f}s exceeds the configured wait limit")
+            logger.warning("Retry-After %.1fs exceeds the configured wait limit", delay)
             return False
 
         self._retried_rate_limited_urls.add(response.url)
-        print(f"HTTP 429 at {response.url}; Retry-After: waiting {delay:.1f}s")
+        logger.warning("HTTP 429 at %s; Retry-After: waiting %.1fs", response.url, delay)
         if delay > 0:
             self.page.wait_for_timeout(delay * 1000)
         self.throttle()
@@ -182,7 +185,7 @@ class AgentBrowser:
         try:
             retried = self.page.reload(wait_until="domcontentloaded")
         except Error as exc:
-            print(f"Could not retry the rate-limited page: {exc}")
+            logger.warning("Could not retry the rate-limited page: %s", exc)
             return False
 
         if retried is None:
@@ -251,7 +254,7 @@ class AgentBrowser:
                     else None
                 )
                 if destination is not None:
-                    print(f"Click target: {destination}")
+                    logger.info("Click target: %s", destination)
                     before = self.evaluate("dom_state")
                     response = self.document_response
                     open_pages = set(self.page.context.pages)
@@ -271,7 +274,7 @@ class AgentBrowser:
                             and self.evaluate("dom_state") == before
                         ):
                             self.throttle()
-                            print(f"Link click had no effect; navigating to {destination}")
+                            logger.info("Link click had no effect; navigating to %s", destination)
                             try:
                                 self.page.goto(destination, wait_until="domcontentloaded")
                             except Error as exc:

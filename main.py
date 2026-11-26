@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import httpx
@@ -7,10 +8,20 @@ from agents.workflow import find_or_navigate
 from browser import AgentBrowser
 from decision import DecisionClient
 
+logger = logging.getLogger(__name__)
+
 
 def main() -> None:
     config_path = Path(__file__).with_name("config.yml")
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+
+    logging.basicConfig(
+        level=config.get("logging", {}).get("level", "INFO").upper(),
+        format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     llm = config["llm"]
     agent = config.get("agent", {})
@@ -40,7 +51,7 @@ def main() -> None:
         browser.retry_rate_limited_document()
         response = browser.document_response
         if response is not None and response.status >= 400:
-            print(f"Starting page unavailable: HTTP {response.status} at {response.url}")
+            logger.error("Starting page unavailable: HTTP %s at %s", response.status, response.url)
             return
 
         blocks = find_or_navigate(
@@ -53,10 +64,9 @@ def main() -> None:
             max_steps=agent.get("max_navigation_steps", 20),
             max_cookie_steps=max_steps,
         )
-        print(f"Found {len(blocks)} information blocks")
+        logger.info("Found %d information blocks", len(blocks))
         for index, block in enumerate(blocks, start=1):
-            print(f"\n--- Block {index} ---")
-            print(block)
+            logger.info("Block %d:\n%s", index, block)
 
 
 if __name__ == "__main__":

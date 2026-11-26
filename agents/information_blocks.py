@@ -1,5 +1,9 @@
+import logging
+
 from browser import AgentBrowser
 from decision import DecisionClient
+
+logger = logging.getLogger(__name__)
 
 MAX_GROUPS = 12
 MAX_EXAMPLE_LENGTH = 750
@@ -11,7 +15,7 @@ def normalize_example(text: str) -> str:
 
 def validate_example(client: DecisionClient, state: dict, example: str) -> bool:
     if not example:
-        print("Rejected empty example")
+        logger.debug("Rejected empty example")
         return False
 
     verdict = client.decide(
@@ -62,7 +66,7 @@ def find_information_blocks(
         locator=body,
     )
 
-    print(f"\n--- Discovering information blocks: {description} ---")
+    logger.info("Discovering information blocks: %s", description)
     candidates = {}
     criteria = {}
 
@@ -82,16 +86,16 @@ def find_information_blocks(
             f"Example 2:\n{examples[1]}"
         )
         preview = " ".join(examples[0].split())[:150]
-        print(f"{key}: {len(selectors)} blocks | {preview}")
+        logger.info("%s: %d blocks | %s", key, len(selectors), preview)
 
     if not candidates:
-        print("Decision: no matching group")
+        logger.info("No candidate information groups found")
         return []
 
     while candidates:
         if len(candidates) == 1:
             choice = next(iter(candidates))
-            print(f"Selected only candidate: {choice}")
+            logger.info("Selected only candidate: %s", choice)
         else:
             choice = client.decide(
                 state=state,
@@ -114,16 +118,16 @@ def find_information_blocks(
             normalize_example(body.locator(selected[index]).inner_text())
             for index in sample_indices
         ]
-        print(f"\n--- Validating information group: {choice} ---")
+        logger.info("Validating information group: %s", choice)
         for index, example in zip(sample_indices, examples):
-            print(f"Validating member {index + 1}/{len(selected)}")
+            logger.info("Validating member %d/%d", index + 1, len(selected))
             if not validate_example(client, state, example):
-                print(f"Rejected {choice}: member {index + 1}")
+                logger.info("Rejected %s: member %d", choice, index + 1)
                 del candidates[choice]
                 del criteria[choice]
                 break
         else:
             return [body.locator(selector).aria_snapshot() for selector in selected]
 
-    print("No matching information group after validation")
+    logger.info("No matching information group after validation")
     return []

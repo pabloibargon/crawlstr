@@ -1,9 +1,12 @@
+import logging
 from urllib.parse import urldefrag
 
 from browser import Action, AgentBrowser, Candidate
 from decision import DecisionClient
 
 from .actions import choose_action, execute_action
+
+logger = logging.getLogger(__name__)
 
 
 def navigate(
@@ -19,8 +22,8 @@ def navigate(
 ) -> Action | None:
     browser.update_view()
 
-    print(f"\n--- Navigating towards: {description} ---")
-    print(browser.view)
+    logger.info("Navigating towards: %s", description)
+    logger.debug("ARIA view:\n%s", browser.view)
 
     url = browser.page.url
     action_context = (urldefrag(url).url, browser.view)
@@ -72,7 +75,7 @@ def navigate(
         )
 
     if not candidates:
-        print("No untried navigation actions remain")
+        logger.info("No untried navigation actions remain")
         return None
 
     if len(candidates) == 1:
@@ -104,7 +107,7 @@ def navigate(
         )
     candidate = candidates[choice]
     action = candidate.action
-    print(action)
+    logger.debug("Selected action: %s", action)
 
     if action.verb == "back":
         return action

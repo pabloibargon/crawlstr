@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import urldefrag, urlsplit
 
 from playwright.sync_api import Error, TimeoutError
@@ -9,6 +10,8 @@ from .cookies import accept_cookies
 from .information_blocks import find_information_blocks
 from .navigation import navigate
 
+logger = logging.getLogger(__name__)
+
 
 def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> bool:
     page = browser.page
@@ -18,7 +21,7 @@ def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> 
         or previous_url in browser.failed_urls
         or urlsplit(previous_url).hostname in browser.rate_limited_hosts
     ):
-        print("No safe previous page to return to; stopping navigation")
+        logger.warning("No safe previous page to return to; stopping navigation")
         return False
 
     browser.throttle()
@@ -26,7 +29,7 @@ def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> 
     try:
         back_response = page.go_back(wait_until="domcontentloaded")
     except Error as exc:
-        print(f"Could not return to previous page: {exc}")
+        logger.warning("Could not return to previous page: %s", exc)
         return False
 
     if back_response is not None:
@@ -38,10 +41,10 @@ def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> 
             and browser.document_response.status >= 400
         )
     ):
-        print("Could not return to the expected available page; stopping navigation")
+        logger.warning("Could not return to the expected available page; stopping navigation")
         return False
 
-    print(f"Returned to {page.url}")
+    logger.info("Returned to %s", page.url)
     browser.reset()
     return True
 
@@ -75,13 +78,13 @@ def find_or_navigate(
             dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
         response = browser.document_response
         if response is not None and response.status >= 400:
-            print(f"Navigation failed: HTTP {response.status} at {response.url}")
+            logger.warning("Navigation failed: HTTP %s at %s", response.status, response.url)
             browser.failed_urls.add(response.url)
             if response.status == 429:
                 host = urlsplit(response.url).hostname
                 if host is not None:
                     browser.rate_limited_hosts.add(host)
-                    print(f"Rate-limited host excluded for this run: {host}")
+                    logger.warning("Rate-limited host excluded for this run: %s", host)
 
             previous_url = path[-1] if path else None
             if step == max_steps or not return_to_previous_page(browser, previous_url):
@@ -95,7 +98,7 @@ def find_or_navigate(
 
         document = (urlsplit(page.url)[:2], response)
         if document != cookie_document:
-            print(f"\n--- Checking cookies at {page.url} ---")
+            logger.info("Checking cookies at %s", page.url)
             browser.reset()
             status = accept_cookies(client, browser, max_cookie_steps)
             if status.status == "failed":
@@ -136,7 +139,7 @@ def find_or_navigate(
         if stopped or step == max_steps:
             break
 
-        print(f"\n--- Navigation step {step + 1}/{max_steps} ---")
+        logger.info("Navigation step %d/%d", step + 1, max_steps)
         previous_url = path[-2] if len(path) > 1 else None
         if previous_url in browser.failed_urls or (
             previous_url is not None
@@ -162,7 +165,7 @@ def find_or_navigate(
 
             exhausted_url = path.pop()
             exhausted_urls.add(exhausted_url)
-            print(f"No matching records at {exhausted_url}; trying another route")
+            logger.info("No matching records at %s; trying another route", exhausted_url)
             if not return_to_previous_page(browser, previous_url):
                 return []
             # Allow reconstruction of the previous page's transient UI.
@@ -179,15 +182,15 @@ def find_or_navigate(
             try:
                 browser.wait_for_dom_change(dom, timeout=3000)
             except TimeoutError:
-                print("No URL or DOM change after navigation action")
+                logger.info("No URL or DOM change after navigation action")
             if page.url != dom[0]:
-                print(f"Navigated to {page.url}")
+                logger.info("Navigated to %s", page.url)
             for opened in page.context.pages:
                 if opened not in open_pages:
-                    print(f"Action opened a new tab: {opened.url}; still using the original tab")
+                    logger.warning("Action opened a new tab: %s; still using the original tab", opened.url)
 
     if stopped:
-        print("No navigation actions remain without finding a matching group")
+        logger.info("No navigation actions remain without finding a matching group")
     else:
-        print("Maximum number of navigation steps reached")
+        logger.warning("Maximum number of navigation steps reached")
     return []
