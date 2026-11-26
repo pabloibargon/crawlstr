@@ -1011,6 +1011,7 @@ name = "llm-browser-template"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "instructor", extra = ["litellm"] },
     { name = "litellm" },
     { name = "playwright" },
@@ -1020,6 +1021,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "instructor", extras = ["litellm"], specifier = ">=1.10,<3" },
     { name = "litellm", specifier = ">=1.80,<2" },
     { name = "playwright", specifier = ">=1.49,<2" },
