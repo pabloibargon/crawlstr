@@ -164,12 +164,16 @@ def advance_page(
                 locator=browser.action_locator(action), description=candidate.description,
             )
 
+        if set(collection.identities(browser)) != set(previous_ids):
+            logger.warning("The current collection changed before pagination; stopping")
+            return None
         before = browser.evaluate("dom_state")
         previous_url = browser.page.url
         previous_response = browser.document_response
         open_pages = set(browser.page.context.pages)
         attempted_clicks.add(str(click.locator))
         logger.info("Executing pagination action: %s", click.description)
+        succeeded = False
         try:
             outcome = browser.click(
                 click.locator,
@@ -180,6 +184,7 @@ def advance_page(
             except TimeoutError:
                 pass
             browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            succeeded = True
         except AgentBrowserException as exc:
             outcome = str(exc)
             logger.warning("Pagination action failed: %s", exc)
@@ -216,8 +221,11 @@ def advance_page(
             current_url = browser.page.url
             if urlsplit(current_url)[:2] == urlsplit(previous_url)[:2]:
                 current_ids = collection.identities(browser)
-                if current_ids and set(current_ids) != set(previous_ids) and any(
-                    identity not in seen for identity in current_ids
+                if (
+                    succeeded
+                    and current_ids
+                    and set(current_ids) != set(previous_ids)
+                    and any(identity not in seen for identity in current_ids)
                 ):
                     current_blocks = collection.read()
                     if (
@@ -254,6 +262,16 @@ def advance_page(
             if not browser.go_back(previous_url):
                 return None
             browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            if browser.document_response is not previous_response:
+                status = accept_cookies(client, browser, max_steps, plans=cookie_plans)
+                if status.status == "failed":
+                    return None
+                browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            if browser.page.url != previous_url or (
+                browser.document_response is not None
+                and browser.document_response.status >= 400
+            ):
+                return None
         # Only continue exploration if the old collection is still present or
         # was recovered. Same-URL filter changes cannot safely be undone here.
         if set(collection.identities(browser)) != set(previous_ids):

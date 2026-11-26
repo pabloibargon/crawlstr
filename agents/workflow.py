@@ -32,14 +32,7 @@ def collect_paginated_blocks(
     history = []
     compiled = None
     previous_blocks = discovery.blocks
-    try:
-        previous_ids = collection.identities(browser)
-    except Error as exc:
-        logger.warning("Could not read compiled collection: %s", exc)
-        return collected
-    if len(previous_ids) != len(previous_blocks):
-        logger.warning("Compiled collection no longer matches the discovered records")
-        return collected
+    previous_ids = discovery.identities
     seen = set(previous_ids)
 
     for page_number in range(2, max_pages + 1):
