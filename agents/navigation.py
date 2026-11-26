@@ -123,7 +123,6 @@ def navigate(
         outcome = str(exc)
         if exc.__cause__ is not None:
             print(exc.__cause__)
-        browser.reset()
 
     print(f"Action outcome: {outcome}")
     history.append({"url": url, "action": candidate.description, "outcome": outcome})
