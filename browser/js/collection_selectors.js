@@ -1,9 +1,13 @@
 (root, selectors) => {
     const members = selectors.map(selector => root.querySelector(selector));
-    if (!members.length || members.some(member => !member)) return null;
+    if (!members.length) return {error: 'No discovered member selectors'};
+    const missing = members.filter(member => !member).length;
+    if (missing) return {error: `${missing} discovered members no longer resolve`};
     const first = members[0];
     const parent = first.parentElement;
-    if (members.some(member => member.parentElement !== parent)) return null;
+    if (members.some(member => member.parentElement !== parent)) {
+        return {error: 'Discovered members no longer share a parent'};
+    }
 
     // Use the same tag, role and immediate-child structure as discovery.
     // The parent itself is normalized by Playwright, not by this script.
