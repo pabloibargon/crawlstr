@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from contextlib import contextmanager
+from time import monotonic
 from typing import Literal
 
 from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
@@ -35,8 +36,16 @@ class Candidate(BaseModel):
 
 
 class AgentBrowser:
-    def __init__(self, page: Page, response: Response | None = None):
+    def __init__(
+        self,
+        page: Page,
+        response: Response | None = None,
+        *,
+        action_interval_seconds: float = 3.0,
+    ):
         self.page = page
+        self.action_interval_seconds = action_interval_seconds
+        self._last_interaction = monotonic()
         self.document_response = response
         page.on("response", self._on_response)
         self._references: dict[int, Locator] = {}
@@ -62,6 +71,12 @@ class AgentBrowser:
         self._current_loc = self.page.locator("body")
         self.is_root = True
 
+    def throttle(self) -> None:
+        remaining = self.action_interval_seconds - (monotonic() - self._last_interaction)
+        if remaining > 0:
+            self.page.wait_for_timeout(remaining * 1000)
+        self._last_interaction = monotonic()
+
     def act(self, action: Action) -> str:
         if action.verb == "reset":
             self.reset()
@@ -82,6 +97,7 @@ class AgentBrowser:
                 if not action.query:
                     raise ValueError("Missing search query")
 
+                self.throttle()
                 try:
                     locator.fill(action.query, timeout=3000)
                     locator.press("Enter", timeout=3000)
@@ -92,6 +108,7 @@ class AgentBrowser:
                 return f"Submitted search for {action.query!r}"
 
             case "click":
+                self.throttle()
                 try:
                     locator.click(timeout=3000)
                 except TimeoutError as exc:
@@ -121,12 +138,14 @@ class AgentBrowser:
 
     @classmethod
     @contextmanager
-    def open(cls, url: str) -> Generator["AgentBrowser", None, None]:
+    def open(
+        cls, url: str, *, action_interval_seconds: float = 3.0
+    ) -> Generator["AgentBrowser", None, None]:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
                 response = page.goto(url, wait_until="domcontentloaded")
-                yield cls(page, response)
+                yield cls(page, response, action_interval_seconds=action_interval_seconds)
             finally:
                 browser.close()

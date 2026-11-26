@@ -8,3 +8,4 @@ agent:
   max_steps: 20
   information_description: funding opportunities
   max_navigation_steps: 20
+  action_interval_seconds: 3.0

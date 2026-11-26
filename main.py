@@ -104,7 +104,9 @@ def main() -> None:
             base_url=llm["base_url"].rstrip("/") + "/",
             timeout=llm.get("timeout", 60),
         ) as http,
-        AgentBrowser.open(url) as browser,
+        AgentBrowser.open(
+            url, action_interval_seconds=agent.get("action_interval_seconds", 3.0)
+        ) as browser,
     ):
         client = DecisionClient(http, llm["model"])
 
