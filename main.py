@@ -66,7 +66,7 @@ def find_or_navigate(
         action = navigate(client, browser, description, history, attempted_clicks)
         if isinstance(action, FinishStatus):
             stopped = True
-        elif action.verb == "click":
+        elif action.verb in {"click", "search"}:
             try:
                 page.wait_for_function(
                     DOM_CHANGED,

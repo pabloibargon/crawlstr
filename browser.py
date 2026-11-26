@@ -2,12 +2,12 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Literal
 
-from playwright.sync_api import Locator, Page, TimeoutError, sync_playwright
+from playwright.sync_api import Error, Locator, Page, TimeoutError, sync_playwright
 from pydantic import BaseModel
 
 from aria_tree import view
 
-ActionVerb = Literal["click", "inspect", "reset"]
+ActionVerb = Literal["click", "inspect", "reset", "search"]
 
 class AgentBrowserException(Exception):
     pass
@@ -21,6 +21,7 @@ class ElementNotClickable(AgentBrowserException):
 class Action(BaseModel):
     verb: ActionVerb
     reference: int | None = None
+    query: str | None = None
 
 
 class FinishStatus(BaseModel):
@@ -65,6 +66,19 @@ class AgentBrowser:
                 self._current_loc = locator
                 self.is_root = False
                 return "Inspected element"
+
+            case "search":
+                if not action.query:
+                    raise ValueError("Missing search query")
+
+                try:
+                    locator.fill(action.query, timeout=3000)
+                    locator.press("Enter", timeout=3000)
+                except Error as exc:
+                    raise AgentBrowserException("The search field could not be used.") from exc
+
+                self.reset()
+                return f"Submitted search for {action.query!r}"
 
             case "click":
                 try:
