@@ -43,6 +43,8 @@ def main() -> None:
             browser,
             description,
             search_queries=agent.get("search_queries", [description]),
+            record_definition=agent.get("record_definition"),
+            record_exclusions=agent.get("record_exclusions"),
             max_steps=agent.get("max_navigation_steps", 20),
             max_cookie_steps=max_steps,
         )

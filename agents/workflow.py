@@ -54,6 +54,8 @@ def find_or_navigate(
     search_queries: list[str],
     max_steps: int,
     max_cookie_steps: int,
+    record_definition: str | None = None,
+    record_exclusions: list[str] | None = None,
 ) -> list[str]:
     page = browser.page
     browser.reset()
@@ -121,7 +123,13 @@ def find_or_navigate(
                 attempt for attempt in tuple(attempted_actions)
                 if attempt[2].startswith("inspect_")
             )
-            blocks = find_information_blocks(browser, client, description)
+            blocks = find_information_blocks(
+                browser,
+                client,
+                description,
+                record_definition=record_definition,
+                record_exclusions=record_exclusions,
+            )
             if blocks:
                 return blocks
 

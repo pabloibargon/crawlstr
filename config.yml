@@ -7,6 +7,13 @@ agent:
   start_url: https://ec.europa.eu/
   max_steps: 20
   information_description: funding opportunities
+  record_definition: >
+    A specific funding opportunity that potential applicants can apply for.
+  record_exclusions:
+    - Directories and collections of opportunities
+    - Funding organisations
+    - News articles and funding announcements
+    - Application guidance
   search_queries:
     - funding opportunities
   max_navigation_steps: 20
