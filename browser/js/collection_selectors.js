@@ -14,6 +14,13 @@
     const tag = `:scope > ${CSS.escape(first.localName)}`;
     const role = first.getAttribute('role');
     const typed = tag + (role === null ? ':not([role])' : `[role="${CSS.escape(role)}"]`);
+    const sharedClasses = Array.from(first.classList)
+        .filter(token => members.every(member => member.classList.contains(token)))
+        .map(token => `.${CSS.escape(token)}`);
+    const classSelectors = sharedClasses.map(token => tag + token);
+    if (sharedClasses.length > 1) {
+        classSelectors.push(tag + sharedClasses.join(''));
+    }
     const children = Array.from(first.children, child => CSS.escape(child.localName));
     const similar = typed + (children.length
         ? `:has(> ${children[0]}:first-child)`
@@ -24,6 +31,6 @@
 
     return {
         parent: parent === root ? null : selectors[0].slice(0, selectors[0].lastIndexOf(' > ')),
-        selectors: [...new Set([tag, typed, similar, exact])],
+        selectors: [...new Set([tag, typed, ...classSelectors, similar, exact])],
     };
 }
