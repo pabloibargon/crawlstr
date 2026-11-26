@@ -1,4 +1,3 @@
-import re
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -49,7 +48,7 @@ class AgentBrowser:
         self.update_view()
 
     def update_view(self):
-        self.view, self._references = view(self._current_loc)
+        self.view, self._references, self._available_actions = view(self._current_loc)
 
     def reset(self):
         self._current_loc = self.page.locator("body")
@@ -85,20 +84,11 @@ class AgentBrowser:
     def candidates(self) -> dict[str, Candidate]:
         candidates = {}
 
-        for line in self.view.splitlines():
-            for match in re.finditer(r"\[ref=(\d+)\]", line):
-                ref = int(match.group(1))
-
-                if ref not in self._references:
-                    continue
-
-                description = line.strip()
-
-                for verb in ("click", "inspect"):
-                    candidates[f"{verb}_{ref}"] = Candidate(
-                        action=Action(verb=verb, reference=ref),
-                        description=f"{verb.capitalize()} {description}",
-                    )
+        for (verb, ref), description in self._available_actions.items():
+            candidates[f"{verb}_{ref}"] = Candidate(
+                action=Action(verb=verb, reference=ref),
+                description=description,
+            )
 
         if self.is_root:
             candidates["finish_success"] = Candidate(

@@ -8,6 +8,18 @@ from playwright.sync_api import Locator
 RENDER_DEPTH = 2
 REFERENCE_DEPTH = 1
 
+CLICK_ROLES = {
+    "button", "link", "checkbox", "radio", "menuitem", "menuitemcheckbox",
+    "menuitemradio", "switch", "tab", "combobox", "option", "treeitem",
+    "textbox", "searchbox", "slider", "spinbutton",
+}
+INSPECT_ROLES = {
+    "region", "main", "banner", "navigation", "dialog", "alertdialog",
+    "contentinfo", "complementary", "group", "list", "listitem", "listbox",
+    "table", "tree", "grid", "row", "rowgroup", "menu", "menubar",
+    "tabpanel", "form", "article", "combobox", "generic", "search",
+}
+
 
 def _snapshot(loc: Locator) -> list:
     return yaml.safe_load(loc.aria_snapshot()) or []
@@ -45,6 +57,7 @@ def _render(
     items: list,
     candidates: Iterable[tuple[object, Locator]],
     refs: dict[int, Locator],
+    actions: dict[tuple[str, int], str],
     depth: int = 0,
 ) -> list:
     matches: dict[int, Locator] = {}
@@ -71,10 +84,17 @@ def _render(
             name, value = str(item), None
 
         loc = matches.get(i)
+        role = name.partition(" ")[0]
+        clickable = role in CLICK_ROLES and "[disabled]" not in name
+        inspectable = role in INSPECT_ROLES and isinstance(value, list) and bool(value)
 
-        if loc is not None:
+        if loc is not None and (clickable or inspectable):
             ref = len(refs) + 1
             refs[ref] = loc.normalize()
+            if clickable:
+                actions["click", ref] = f"Click {name}"
+            if inspectable:
+                actions["inspect", ref] = f"Inspect {name}"
             name = f"{name} [ref={ref}]"
 
         if isinstance(value, list):
@@ -89,7 +109,7 @@ def _render(
                     else ()
                 )
 
-                value = _render(value, child_candidates, refs, depth + 1)
+                value = _render(value, child_candidates, refs, actions, depth + 1)
             else:
                 value = None
 
@@ -98,10 +118,11 @@ def _render(
     return result
 
 
-def view(base: Locator) -> tuple[str, dict[int, Locator]]:
+def view(base: Locator) -> tuple[str, dict[int, Locator], dict[tuple[str, int], str]]:
     refs: dict[int, Locator] = {}
+    actions: dict[tuple[str, int], str] = {}
     items = _snapshot(base)
-    result = _render(items, _split(base, items), refs)
+    result = _render(items, _split(base, items), refs, actions)
 
     return (
         yaml.safe_dump(
@@ -111,4 +132,5 @@ def view(base: Locator) -> tuple[str, dict[int, Locator]]:
             width=120,
         ),
         refs,
+        actions,
     )
