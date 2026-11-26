@@ -9,8 +9,12 @@ agent:
   max_steps: 20
   information_description: funding opportunities
   record_definition: >
-    A specific funding opportunity that potential applicants can apply for.
+    An individual call for applications or proposals through which applicants
+    can obtain funding. The record must describe an opportunity to apply,
+    not a project that has already received funding.
   record_exclusions:
+    - Already funded projects, ongoing or completed
+    - Grant awards and funding results
     - Directories and collections of opportunities
     - Funding organisations
     - News articles and funding announcements
