@@ -74,14 +74,23 @@ def find_information_blocks(
 
             // Repeated copies of the same field contribute little information.
             // Cap each distinct item's contribution at the example budget.
-            return groups.map(group => ({
+            const ranked = groups.map(group => ({
                 group,
                 score: [...new Set(group.map(element => texts.get(element)))]
                     .reduce((sum, text) => sum + Math.min(text.length, maxExampleLength), 0),
             }))
-                .sort((a, b) => b.score - a.score || b.group.length - a.group.length)
-                .slice(0, maxGroups)
-                .map(({group}) => group.map(selector));
+                .sort((a, b) => b.score - a.score || b.group.length - a.group.length);
+
+            const selected = [];
+            for (const {group} of ranked) {
+                // All members share a parent. Skip groups nested inside one
+                // member of a higher-ranked group of at least the same size.
+                if (selected.some(outer => outer.length >= group.length &&
+                    outer.some(member => member.contains(group[0].parentElement)))) continue;
+                selected.push(group);
+                if (selected.length >= maxGroups) break;
+            }
+            return selected.map(group => group.map(selector));
         }""",
         {"maxGroups": MAX_GROUPS, "maxExampleLength": MAX_EXAMPLE_LENGTH},
     )
