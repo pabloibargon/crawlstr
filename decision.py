@@ -58,6 +58,7 @@ class DecisionClient:
         instructions: str,
     ) -> str:
         if len(criteria) > 255:
+            logger.error("Decision has %d candidates; maximum is 255", len(criteria))
             raise ValueError("Too many candidates. Reduce the decision options.")
 
         payload = {
@@ -72,8 +73,23 @@ class DecisionClient:
             },
         }
 
+        estimated_tokens = self.count_tokens(json.dumps(payload, ensure_ascii=False))
+        logger.info(
+            "Decision request: %d candidates | estimated payload tokens: %d%s",
+            len(criteria),
+            estimated_tokens,
+            "" if self._tokenizer_available else " (UTF-8 byte estimate)",
+        )
         response = self.client.post("systemone", json=payload)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError:
+            logger.error(
+                "Decision request failed: HTTP %d | response: %s",
+                response.status_code,
+                response.text,
+            )
+            raise
 
         result = response.json()
         if self.trace_path is not None:
