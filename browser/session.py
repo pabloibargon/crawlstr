@@ -75,7 +75,20 @@ class AgentBrowser:
         source = load(script)
         if locator is not None:
             return locator.evaluate(source, arg, timeout=timeout)
-        return self.page.evaluate(source, arg)
+
+        for attempt in range(3):
+            try:
+                return self.page.evaluate(source, arg)
+            except Error as exc:
+                if (
+                    script != "dom_state"
+                    or "Execution context was destroyed" not in str(exc)
+                    or attempt == 2
+                ):
+                    raise
+                print("Document changed while reading DOM state; retrying")
+                self.page.wait_for_timeout(250)
+                self.page.wait_for_load_state("domcontentloaded", timeout=5000)
 
     def wait_for_dom_change(self, dom: list[str], *, timeout: float) -> None:
         self.page.wait_for_function(
