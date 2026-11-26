@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterable, Iterator
 
 import yaml
@@ -27,6 +27,29 @@ INSPECT_ROLES = {
 
 def _snapshot(loc: Locator) -> list:
     return yaml.safe_load(loc.aria_snapshot()) or []
+
+
+
+def role_summary(loc: Locator) -> str:
+    pending = deque(_snapshot(loc))
+    counts: Counter[str] = Counter()
+    while pending:
+        item = pending.popleft()
+        if isinstance(item, dict):
+            ((name, value),) = item.items()
+            if isinstance(value, list):
+                pending.extend(value)
+        else:
+            name = str(item)
+
+        role = name.partition(" ")[0]
+        if not role.startswith("/"):
+            counts[role] += 1
+
+    return ", ".join(
+        f"{role} ({count})" if count > 1 else role
+        for role, count in counts.items()
+    )
 
 
 def _children(loc: Locator) -> list[Locator]:
