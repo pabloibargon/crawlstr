@@ -7,6 +7,9 @@ from playwright.sync_api import Locator
 
 RENDER_DEPTH = 2
 REFERENCE_DEPTH = 1
+MAX_CHILDREN = 12
+MAX_LABEL_LENGTH = 180
+MAX_TEXT_LENGTH = 120
 
 CLICK_ROLES = {
     "button", "link", "checkbox", "radio", "menuitem", "menuitemcheckbox",
@@ -59,6 +62,8 @@ def _render(
     refs: dict[int, Locator],
     actions: dict[tuple[str, int], str],
     depth: int = 0,
+    *,
+    expanded: bool = False,
 ) -> list:
     matches: dict[int, Locator] = {}
     cursor = 0
@@ -85,8 +90,21 @@ def _render(
 
         loc = matches.get(i)
         role = name.partition(" ")[0]
+        if role == "separator":
+            continue
+
+        expanded_root = expanded and len(items) == 1
         clickable = role in CLICK_ROLES and "[disabled]" not in name
-        inspectable = role in INSPECT_ROLES and isinstance(value, list) and bool(value)
+        inspectable = (
+            role in INSPECT_ROLES
+            and isinstance(value, list)
+            and bool(value)
+            and not expanded_root
+        )
+
+        name = " ".join(name.split())
+        if len(name) > MAX_LABEL_LENGTH:
+            name = name[: MAX_LABEL_LENGTH - 3] + "..."
 
         if loc is not None and (clickable or inspectable):
             ref = len(refs) + 1
@@ -98,7 +116,9 @@ def _render(
             name = f"{name} [ref={ref}]"
 
         if isinstance(value, list):
-            if value and depth < RENDER_DEPTH:
+            if inspectable and loc is not None and len(value) > MAX_CHILDREN:
+                value = f"{len(value)} child nodes hidden; inspect for details"
+            elif value and depth < RENDER_DEPTH:
                 child_candidates = (
                     (
                         candidate
@@ -111,25 +131,36 @@ def _render(
 
                 value = _render(value, child_candidates, refs, actions, depth + 1)
             else:
-                value = None
+                value = f"{len(value)} child nodes hidden" if value else None
+        elif isinstance(value, str):
+            value = " ".join(value.split())
+            if len(value) > MAX_TEXT_LENGTH:
+                value = value[: MAX_TEXT_LENGTH - 3] + "..."
+
+        if not value and role in INSPECT_ROLES:
+            value = "(empty)"
 
         result.append(name if value is None else {name: value})
 
     return result
 
 
-def view(base: Locator) -> tuple[str, dict[int, Locator], dict[tuple[str, int], str]]:
+def view(
+    base: Locator,
+    *,
+    expanded: bool = False,
+) -> tuple[str, dict[int, Locator], dict[tuple[str, int], str]]:
     refs: dict[int, Locator] = {}
     actions: dict[tuple[str, int], str] = {}
     items = _snapshot(base)
-    result = _render(items, _split(base, items), refs, actions)
+    result = _render(items, _split(base, items), refs, actions, expanded=expanded)
 
     return (
         yaml.safe_dump(
             result,
             sort_keys=False,
             allow_unicode=True,
-            width=120,
+            width=240,
         ),
         refs,
         actions,

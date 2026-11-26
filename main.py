@@ -48,7 +48,9 @@ class AgentBrowser:
         self.update_view()
 
     def update_view(self):
-        self.view, self._references, self._available_actions = view(self._current_loc)
+        self.view, self._references, self._available_actions = view(
+            self._current_loc, expanded=not self.is_root
+        )
 
     def reset(self):
         self._current_loc = self.page.locator("body")
