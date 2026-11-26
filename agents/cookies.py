@@ -32,11 +32,11 @@ def _replay(browser: AgentBrowser, clicks: tuple[Locator, ...]) -> bool:
                 return False
             logger.info("Replaying compiled cookie click: %s", locator)
             browser.click(locator)
-            browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            browser.document.wait_for_stable_dom(browser.document.dom_state())
             if browser.page.url != url or set(browser.page.context.pages) != pages:
                 logger.warning("Compiled cookie action left its original page")
                 return False
-            if browser.document_response is not None and browser.document_response.status >= 400:
+            if browser.document.response is not None and browser.document.response.status >= 400:
                 return False
         # Reproduce the observed postcondition of the successful cookie sequence.
         clicks[-1].wait_for(state="hidden", timeout=3000)
@@ -52,7 +52,7 @@ def accept_cookies(
     url = browser.page.url
     origin = urlsplit(url)[:2]
     pages = set(browser.page.context.pages)
-    browser.reset()
+    browser.view.reset()
     plan = plans.get(origin)
     if plan is not None:
         try:
@@ -67,7 +67,7 @@ def accept_cookies(
         plans.pop(origin, None)
         if browser.page.url != url or set(browser.page.context.pages) != pages:
             return FinishStatus(status="failed")
-        if browser.document_response is not None and browser.document_response.status >= 400:
+        if browser.document.response is not None and browser.document.response.status >= 400:
             return FinishStatus(status="failed")
         logger.info("Rediscovering cookie actions after incomplete replay")
 
@@ -76,13 +76,13 @@ def accept_cookies(
     compilable = True
 
     for step in range(max_steps):
-        browser.update_view()
+        browser.view.update()
 
         logger.info("Cookie step %d/%d", step + 1, max_steps)
-        logger.debug("ARIA view:\n%s", browser.view)
+        logger.debug("ARIA view:\n%s", browser.view.text)
 
-        candidates = browser.candidates()
-        if browser.is_root:
+        candidates = browser.view.candidates()
+        if browser.view.is_root:
             candidates["finish_success"] = Candidate(
                 action=FinishStatus(status="success"),
                 description=(
@@ -133,7 +133,7 @@ def accept_cookies(
                     logger.warning("Could not confirm compiled cookie postcondition: %s", exc)
             return action
 
-        target = browser.action_locator(action) if action.verb == "click" else None
+        target = browser.view.action_locator(action) if action.verb == "click" else None
         if execute_action(browser, action, candidate.description, history):
             if target is not None:
                 clicks.append(target)
@@ -141,7 +141,7 @@ def accept_cookies(
                 compilable = False
         else:
             compilable = False
-            browser.reset()
+            browser.view.reset()
 
     logger.warning("Maximum number of cookie steps reached")
     return FinishStatus(status="failed")

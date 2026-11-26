@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from playwright.sync_api import Error, Locator
 
+from .js import load
 from .session import AgentBrowser
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,7 @@ class CompiledCollection:
     def identities(self, browser: AgentBrowser) -> list[str]:
         if self.parent.count() != 1:
             return []
-        identities = browser.evaluate_all("collection_identities", locator=self.items)
+        identities = self.items.evaluate_all(load("collection_identities"))
         return identities if all(identities) else []
 
     def read(self) -> list[str]:
@@ -33,7 +34,7 @@ def compile_collection(
 ) -> CompiledCollection | None:
     body = browser.page.locator("body")
     try:
-        structure = browser.evaluate("collection_selectors", members, locator=body)
+        structure = body.evaluate(load("collection_selectors"), members)
         if "error" in structure:
             logger.warning("Cannot compile collection: %s", structure["error"])
             return None
@@ -45,9 +46,7 @@ def compile_collection(
             len(members), parent_selector or "body", original_parent.count(),
         )
         parent = original_parent.normalize()
-        parent_match = browser.evaluate_all(
-            "matches_information_group", [parent_selector], locator=parent,
-        )
+        parent_match = parent.evaluate_all(load("matches_information_group"), [parent_selector])
         logger.info(
             "Normalized collection parent: %s | matched %d | original parent matched: %s",
             parent, parent_match["matched"], parent_match["matches"],
@@ -61,9 +60,7 @@ def compile_collection(
                     selector, structure["nativeCounts"][selector], candidate.count(),
                 )
                 items = candidate.filter(visible=True)
-                match = browser.evaluate_all(
-                    "matches_information_group", members, locator=items,
-                )
+                match = items.evaluate_all(load("matches_information_group"), members)
                 logger.info(
                     "Collection selector: expected %d | matched %d | missing %d | "
                     "unexpected %d | exact ordered match: %s",

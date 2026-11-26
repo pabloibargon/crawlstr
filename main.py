@@ -50,7 +50,7 @@ def main() -> None:
         )
 
         browser.retry_rate_limited_document()
-        response = browser.document_response
+        response = browser.document.response
         if response is not None and response.status >= 400:
             logger.error("Starting page unavailable: HTTP %s at %s", response.status, response.url)
             return

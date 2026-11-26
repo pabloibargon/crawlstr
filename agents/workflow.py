@@ -78,7 +78,7 @@ def find_or_navigate(
     record_exclusions: list[str] | None = None,
 ) -> list[str]:
     page = browser.page
-    browser.reset()
+    browser.view.reset()
     history = []
     cookie_plans: CookiePlans = {}
     attempted_actions: set[tuple[str, str, str]] = set()
@@ -89,19 +89,19 @@ def find_or_navigate(
     stopped = False
 
     for step in range(max_steps + 1):
-        dom = browser.evaluate("dom_state")
+        dom = browser.document.dom_state()
         if dom != last_checked_dom:
-            dom = browser.wait_for_stable_dom(dom)
+            dom = browser.document.wait_for_stable_dom(dom)
         if step < max_steps and browser.retry_rate_limited_document():
-            dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-        response = browser.document_response
+            dom = browser.document.wait_for_stable_dom(browser.document.dom_state())
+        response = browser.document.response
         if response is not None and response.status >= 400:
             logger.warning("Navigation failed: HTTP %s at %s", response.status, response.url)
-            browser.failed_urls.add(response.url)
+            browser.document.failed_urls.add(response.url)
             if response.status == 429:
                 host = urlsplit(response.url).hostname
                 if host is not None:
-                    browser.rate_limited_hosts.add(host)
+                    browser.document.rate_limited_hosts.add(host)
                     logger.warning("Rate-limited host excluded for this run: %s", host)
 
             previous_url = path[-1] if path else None
@@ -117,26 +117,26 @@ def find_or_navigate(
         document = (urlsplit(page.url)[:2], response)
         if document != cookie_document:
             logger.info("Checking cookies at %s", page.url)
-            browser.reset()
+            browser.view.reset()
             status = accept_cookies(client, browser, max_agent_steps, plans=cookie_plans)
             if status.status == "failed":
                 return []
 
-            dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            dom = browser.document.wait_for_stable_dom(browser.document.dom_state())
             if (
-                browser.document_response is not None
-                and browser.document_response.status >= 400
+                browser.document.response is not None
+                and browser.document.response.status >= 400
             ):
                 continue
-            cookie_document = (urlsplit(page.url)[:2], browser.document_response)
-            browser.reset()
+            cookie_document = (urlsplit(page.url)[:2], browser.document.response)
+            browser.view.reset()
 
         if not path or path[-1] != page.url:
             path.append(page.url)
 
         if dom != last_checked_dom:
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
-                browser.reset()
+                browser.view.reset()
             last_checked_dom = dom
             # A changed page can reveal new details inside an unchanged summary.
             # Keep interaction attempts, but let the agent inspect again.
@@ -167,9 +167,9 @@ def find_or_navigate(
 
         logger.info("Navigation step %d/%d", step + 1, max_steps)
         previous_url = path[-2] if len(path) > 1 else None
-        if previous_url in browser.failed_urls or (
+        if previous_url in browser.document.failed_urls or (
             previous_url is not None
-            and urlsplit(previous_url).hostname in browser.rate_limited_hosts
+            and urlsplit(previous_url).hostname in browser.document.rate_limited_hosts
         ):
             previous_url = None
 
@@ -206,7 +206,7 @@ def find_or_navigate(
             })
         elif action.verb in {"click", "search"}:
             try:
-                browser.wait_for_dom_change(dom, timeout=3000)
+                browser.document.wait_for_dom_change(dom, timeout=3000)
             except TimeoutError:
                 logger.info("No URL or DOM change after navigation action")
             if page.url != dom[0]:

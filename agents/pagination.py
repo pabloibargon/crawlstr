@@ -30,11 +30,11 @@ class PageAdvance:
 
 
 def _focus_listing(browser: AgentBrowser, collection: CompiledCollection) -> None:
-    browser.reset()
-    browser.remember_information_groups([collection.items.all()])
+    browser.view.reset()
+    browser.view.remember_information_groups([collection.items.all()])
     # Start inside the record collection's parent. Reset still exposes the full page.
     if collection.parent.count() == 1:
-        browser.inspect(collection.parent)
+        browser.view.inspect(collection.parent)
 
 
 def _confirm_path_change(
@@ -81,7 +81,7 @@ def _wait_for_collection_change(
     deadline = monotonic() + 10.0
     previous = set(previous_ids)
     origin = urlsplit(browser.page.url)[:2]
-    document = browser.document_response
+    document = browser.document.response
     stable_ids: list[str] = []
     stable_since = 0.0
     current_ids: list[str] = []
@@ -89,7 +89,7 @@ def _wait_for_collection_change(
     while monotonic() < deadline:
         if (
             urlsplit(browser.page.url)[:2] != origin
-            or browser.document_response is not document
+            or browser.document.response is not document
         ):
             logger.warning("Document changed while waiting for the compiled collection")
             return []
@@ -153,20 +153,20 @@ def advance_page(
             if not focused:
                 _focus_listing(browser, collection)
                 focused = True
-            browser.update_view()
+            browser.view.update()
             logger.info("Pagination step %d/%d", step + 1, max_steps)
-            logger.debug("ARIA view:\n%s", browser.view)
+            logger.debug("ARIA view:\n%s", browser.view.text)
 
-            candidates = browser.candidates()
+            candidates = browser.view.candidates()
             candidates = {
                 key: candidate for key, candidate in candidates.items()
                 if not (
                     key.startswith("click_")
-                    and str(browser.action_locator(candidate.action)) in attempted_clicks
+                    and str(browser.view.action_locator(candidate.action)) in attempted_clicks
                 )
-                and (browser.view, key) not in attempted_inspections
+                and (browser.view.text, key) not in attempted_inspections
             }
-            if browser.is_root:
+            if browser.view.is_root:
                 candidates["finish_not_found"] = Candidate(
                     action=FinishStatus(status="not found"),
                     description="There is no available next page of the same listing.",
@@ -200,20 +200,20 @@ def advance_page(
                 return None
             if action.verb != "click":
                 if action.verb == "inspect":
-                    attempted_inspections.add((browser.view, choice))
+                    attempted_inspections.add((browser.view.text, choice))
                 if not execute_action(browser, action, candidate.description, history):
-                    browser.reset()
+                    browser.view.reset()
                 continue
             click = CompiledPagination(
-                locator=browser.action_locator(action), description=candidate.description,
+                locator=browser.view.action_locator(action), description=candidate.description,
             )
 
         if set(collection.identities(browser)) != set(previous_ids):
             logger.warning("The current collection changed before pagination; stopping")
             return None
-        before = browser.evaluate("dom_state")
+        before = browser.document.dom_state()
         previous_url = browser.page.url
-        previous_response = browser.document_response
+        previous_response = browser.document.response
         open_pages = set(browser.page.context.pages)
         attempted_clicks.add(str(click.locator))
         logger.info("Executing pagination action: %s", click.description)
@@ -224,10 +224,10 @@ def advance_page(
                 follow_unchanged_link=click.description.startswith('Click link "'),
             )
             try:
-                browser.wait_for_dom_change(before, timeout=3000)
+                browser.document.wait_for_dom_change(before, timeout=3000)
             except TimeoutError:
                 pass
-            browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+            browser.document.wait_for_stable_dom(browser.document.dom_state())
             succeeded = True
         except AgentBrowserException as exc:
             outcome = str(exc)
@@ -247,8 +247,8 @@ def advance_page(
         same_origin = urlsplit(current_url)[:2] == urlsplit(previous_url)[:2]
         if same_origin and not opened_tabs:
             if browser.retry_rate_limited_document():
-                browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-            response = browser.document_response
+                browser.document.wait_for_stable_dom(browser.document.dom_state())
+            response = browser.document.response
             if response is not None and response.status >= 400:
                 logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
                 return None
@@ -257,8 +257,8 @@ def advance_page(
                 if status.status == "failed":
                     logger.warning("Cookie check failed during pagination")
                     return None
-                browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-                response = browser.document_response
+                browser.document.wait_for_stable_dom(browser.document.dom_state())
+                response = browser.document.response
                 if response is not None and response.status >= 400:
                     return None
 
@@ -272,7 +272,7 @@ def advance_page(
                     if (
                         len(current_blocks) != len(current_ids)
                         or collection.identities(browser) != current_ids
-                        or browser.document_response is not response
+                        or browser.document.response is not response
                         or urlsplit(browser.page.url)[:2] != urlsplit(previous_url)[:2]
                     ):
                         logger.warning("Compiled collection changed while being read")
@@ -310,15 +310,15 @@ def advance_page(
         if browser.page.url != previous_url:
             if not browser.go_back(previous_url):
                 return None
-            browser.wait_for_stable_dom(browser.evaluate("dom_state"))
-            if browser.document_response is not previous_response:
+            browser.document.wait_for_stable_dom(browser.document.dom_state())
+            if browser.document.response is not previous_response:
                 status = accept_cookies(client, browser, max_steps, plans=cookie_plans)
                 if status.status == "failed":
                     return None
-                browser.wait_for_stable_dom(browser.evaluate("dom_state"))
+                browser.document.wait_for_stable_dom(browser.document.dom_state())
             if browser.page.url != previous_url or (
-                browser.document_response is not None
-                and browser.document_response.status >= 400
+                browser.document.response is not None
+                and browser.document.response.status >= 400
             ):
                 return None
         # Only continue exploration if the old collection is still present or

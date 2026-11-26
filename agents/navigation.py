@@ -20,14 +20,14 @@ def navigate(
     exhausted_urls: set[str],
     previous_url: str | None,
 ) -> Action | None:
-    browser.update_view()
+    browser.view.update()
 
     logger.info("Navigating towards: %s", description)
-    logger.debug("ARIA view:\n%s", browser.view)
+    logger.debug("ARIA view:\n%s", browser.view.text)
 
     url = browser.page.url
-    action_context = (urldefrag(url).url, browser.view)
-    available = browser.candidates(excluded_urls=exhausted_urls)
+    action_context = (urldefrag(url).url, browser.view.text)
+    available = browser.view.candidates(excluded_urls=exhausted_urls)
     candidates = {
         key: candidate
         for key, candidate in available.items()
@@ -65,7 +65,7 @@ def navigate(
             if not candidate.description.casefold().startswith('click button "search"')
         }
 
-    if browser.is_root and previous_url is not None:
+    if browser.view.is_root and previous_url is not None:
         candidates["back"] = Candidate(
             action=Action(verb="back"),
             description=(

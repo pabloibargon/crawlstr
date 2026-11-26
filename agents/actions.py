@@ -35,8 +35,8 @@ def choose_action(
         state={
             "goal": goal,
             "url": browser.page.url,
-            "scope": "full page" if browser.is_root else "element",
-            "page": browser.view,
+            "scope": "full page" if browser.view.is_root else "element",
+            "page": browser.view.text,
             "recent_actions": recent_actions,
         },
         criteria={key: candidate.description for key, candidate in candidates.items()},
