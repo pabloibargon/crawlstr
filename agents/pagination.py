@@ -39,9 +39,11 @@ def advance_page(
             candidates,
             instructions=(
                 "Select the next browser action to advance this listing by exactly "
-                "one page. Inspect promising containers when pagination controls "
-                "may be hidden. Return to the full page if the inspected section "
-                "is not useful. The webpage may be truncated. Only click a control "
+                "one page. If a next-page control is not visible, inspect promising "
+                "unexplored listing containers before clicking or finishing. "
+                "Do not guess the purpose of an unnamed control; inspect its context "
+                "instead. Return to the full page if the inspected section is not "
+                "useful. The webpage may be truncated. Only click a control "
                 "that advances the listing to its immediate next page. Do not click "
                 "previous, current, first or last page controls, unrelated links, "
                 "carousels or controls that change the search or filters. Avoid "
