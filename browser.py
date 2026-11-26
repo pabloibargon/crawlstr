@@ -6,7 +6,7 @@ from time import monotonic
 from typing import Literal
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
+from playwright.sync_api import Error, Locator, Page, Response, sync_playwright
 from pydantic import BaseModel
 
 from aria_tree import view
@@ -168,7 +168,7 @@ class AgentBrowser:
                 self.throttle()
                 try:
                     locator.click(timeout=3000)
-                except TimeoutError as exc:
+                except Error as exc:
                     raise ElementNotClickable() from exc
 
                 self.reset()

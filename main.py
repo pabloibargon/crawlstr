@@ -149,6 +149,7 @@ def find_or_navigate(
         ):
             previous_url = None
 
+        open_pages = set(page.context.pages)
         action = navigate(
             client,
             browser,
@@ -183,7 +184,12 @@ def find_or_navigate(
                     timeout=3000,
                 )
             except TimeoutError:
-                pass
+                print("No URL or DOM change after navigation action")
+            if page.url != dom[0]:
+                print(f"Navigated to {page.url}")
+            for opened in page.context.pages:
+                if opened not in open_pages:
+                    print(f"Action opened a new tab: {opened.url}; still using the original tab")
 
     if stopped:
         print("No navigation actions remain without finding a matching group")
