@@ -7,5 +7,4 @@ agent:
   start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
   max_steps: 20
   information_description: funding opportunities
-  information_match_threshold: 0.7
   max_navigation_steps: 20

@@ -40,20 +40,3 @@ class DecisionClient:
         print(f"Confidence: {answer['confidence']:.2%}")
 
         return choice
-
-    def probability(self, state: dict, *, instructions: str) -> float:
-        response = self.client.post(
-            "systemone",
-            json={
-                "model": self.model,
-                "state": state,
-                "questions": {
-                    "match": {
-                        "type": "noul",
-                        "instructions": instructions,
-                    }
-                },
-            },
-        )
-        response.raise_for_status()
-        return response.json()["answers"]["match"]["noul"]

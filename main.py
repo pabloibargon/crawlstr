@@ -16,7 +16,6 @@ def find_or_navigate(
     browser: AgentBrowser,
     description: str,
     *,
-    match_threshold: float,
     max_steps: int,
 ) -> list[str]:
     page = browser.page
@@ -30,9 +29,7 @@ def find_or_navigate(
         if dom != last_checked_dom:
             last_checked_dom = dom
             browser.reset()
-            blocks = find_information_blocks(
-                page, client, description, match_threshold=match_threshold
-            )
+            blocks = find_information_blocks(page, client, description)
             if blocks:
                 return blocks
 
@@ -93,7 +90,6 @@ def main() -> None:
             client,
             browser,
             description,
-            match_threshold=agent.get("information_match_threshold", 0.7),
             max_steps=agent.get("max_navigation_steps", 20),
         )
         print(f"Found {len(blocks)} information blocks")
