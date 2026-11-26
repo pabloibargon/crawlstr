@@ -1,3 +1,5 @@
+from urllib.parse import urldefrag
+
 from playwright.sync_api import TimeoutError
 
 from browser import Action, AgentBrowser, AgentBrowserException, Candidate
@@ -9,7 +11,7 @@ def navigate(
     browser: AgentBrowser,
     description: str,
     history: list[dict[str, str]],
-    attempted_actions: set[tuple[str, str]],
+    attempted_actions: set[tuple[str, str, str]],
     *,
     search_queries: list[str],
     exhausted_urls: set[str],
@@ -25,6 +27,7 @@ def navigate(
     print(browser.view)
 
     url = browser.page.url
+    action_context = (urldefrag(url).url, browser.view)
     state = {
         "goal": f"Reach a page containing individual items matching: {description}",
         "url": url,
@@ -37,7 +40,7 @@ def navigate(
     candidates = {
         key: candidate
         for key, candidate in available.items()
-        if (browser.view, key) not in attempted_actions
+        if (*action_context, key) not in attempted_actions
         and (
             not key.startswith("click_")
             or candidate.description.startswith((
@@ -57,7 +60,7 @@ def navigate(
 
         for index, query in enumerate(search_queries, start=1):
             key = f"search_{action.reference}_{index}"
-            if (browser.view, key) in attempted_actions:
+            if (*action_context, key) in attempted_actions:
                 continue
             candidates[key] = Candidate(
                 action=Action(verb="search", reference=action.reference, query=query),
@@ -113,7 +116,7 @@ def navigate(
         return action
 
     if action.verb != "reset":
-        attempted_actions.add((browser.view, choice))
+        attempted_actions.add((*action_context, choice))
 
     try:
         outcome = browser.act(action)

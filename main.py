@@ -1,6 +1,6 @@
 from pathlib import Path
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 import httpx
 import yaml
@@ -81,7 +81,7 @@ def find_or_navigate(
     page = browser.page
     browser.reset()
     history = []
-    attempted_actions: set[tuple[str, str]] = set()
+    attempted_actions: set[tuple[str, str, str]] = set()
     exhausted_urls: set[str] = set()
     path: list[str] = []
     last_checked_dom = None
@@ -107,6 +107,11 @@ def find_or_navigate(
             previous_url = path[-1] if path else None
             if step == max_steps or not return_to_previous_page(browser, previous_url):
                 return []
+            # Backtracking may lose an in-page search or an expanded results list.
+            attempted_actions.difference_update(
+                attempt for attempt in tuple(attempted_actions)
+                if attempt[0] == urldefrag(page.url).url
+            )
             continue
 
         document = (urlsplit(page.url)[:2], response)
@@ -133,7 +138,12 @@ def find_or_navigate(
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
                 browser.reset()
             last_checked_dom = dom
-            attempted_actions.clear()
+            # A changed page can reveal new details inside an unchanged summary.
+            # Keep interaction attempts, but let the agent inspect again.
+            attempted_actions.difference_update(
+                attempt for attempt in tuple(attempted_actions)
+                if attempt[2].startswith("inspect_")
+            )
             blocks = find_information_blocks(page, client, description)
             if blocks:
                 return blocks
@@ -170,6 +180,11 @@ def find_or_navigate(
             print(f"No matching records at {exhausted_url}; trying another route")
             if not return_to_previous_page(browser, previous_url):
                 return []
+            # Allow reconstruction of the previous page's transient UI.
+            attempted_actions.difference_update(
+                attempt for attempt in tuple(attempted_actions)
+                if attempt[0] == urldefrag(page.url).url
+            )
             history.append({
                 "url": exhausted_url,
                 "action": "Return to previous page",
