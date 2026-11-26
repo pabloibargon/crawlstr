@@ -1,13 +1,20 @@
 import logging
+from dataclasses import dataclass
 from urllib.parse import urldefrag
 
 from browser import Action, AgentBrowser, Candidate
+from browser.actions import Click, Reset, Search
 from browser.document import BrowserDocument
 from decision import DecisionClient
 
 from .actions import ActionHistory, choose_action, execute_action
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Back:
+    pass
 
 
 class NavigationTrail:
@@ -65,7 +72,7 @@ def navigate(
     *,
     search_queries: list[str],
     previous_url: str | None,
-) -> Action | None:
+) -> Action | Back | None:
     browser.view.update()
 
     logger.info("Navigating towards: %s", description)
@@ -74,7 +81,7 @@ def navigate(
     url = browser.page.url
     action_context = (urldefrag(url).url, browser.view.text)
     available = browser.view.candidates(excluded_urls=trail.exhausted_urls)
-    candidates = {
+    candidates: dict[str, Candidate[Action | Back]] = {
         key: candidate
         for key, candidate in available.items()
         if not trail.attempted(action_context, key)
@@ -89,7 +96,7 @@ def navigate(
     }
     for candidate in available.values():
         action = candidate.action
-        if not isinstance(action, Action) or action.verb != "click":
+        if not isinstance(action, Click):
             continue
         if not candidate.description.casefold().startswith((
             'click searchbox', 'click textbox "search',
@@ -101,7 +108,7 @@ def navigate(
             if trail.attempted(action_context, key):
                 continue
             candidates[key] = Candidate(
-                action=Action(verb="search", reference=action.reference, query=query),
+                action=Search(action.reference, query),
                 description=f"Search for {query!r} using {candidate.description.removeprefix('Click ')}",
             )
 
@@ -113,7 +120,7 @@ def navigate(
 
     if browser.view.is_root and previous_url is not None:
         candidates["back"] = Candidate(
-            action=Action(verb="back"),
+            action=Back(),
             description=(
                 f"Return to {previous_url} to explore another route "
                 "if no promising onward path remains."
@@ -155,10 +162,10 @@ def navigate(
     action = candidate.action
     logger.debug("Selected action: %s", action)
 
-    if action.verb == "back":
+    if isinstance(action, Back):
         return action
 
-    if action.verb != "reset":
+    if not isinstance(action, Reset):
         trail.remember_attempt(action_context, choice)
 
     execute_action(

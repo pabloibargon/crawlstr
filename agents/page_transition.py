@@ -8,6 +8,7 @@ from playwright.sync_api import Locator, Page, Response, TimeoutError
 
 from browser import AgentBrowser, AgentBrowserException
 from browser.collection import CompiledCollection, RecordPage
+from browser.document import DOMState
 from decision import DecisionClient
 
 from .actions import ActionHistory
@@ -68,20 +69,17 @@ class PageTransition:
         current: RecordPage | None = None
         origin = urlsplit(previous_url)[:2]
         if urlsplit(current_url)[:2] == origin and not opened_tabs:
-            if browser.retry_rate_limited_document():
-                document.stabilize()
-            response = document.response
-            if response is not None and response.status >= 400:
-                logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
+            if not document.check_availability():
                 return TransitionFailure.STOP
+            response = document.response
             if response is not previous_response:
                 if self.cookies.ensure().status == "failed":
                     logger.warning("Cookie check failed during pagination")
                     return TransitionFailure.STOP
                 document.stabilize()
-                response = document.response
-                if response is not None and response.status >= 400:
+                if not document.check_availability(retry=False):
                     return TransitionFailure.STOP
+                response = document.response
 
             if succeeded and document.origin == origin:
                 identities = collection.wait_for_change(document, previous.identities, seen)
@@ -122,7 +120,7 @@ class PageTransition:
             return TransitionFailure.RECOVERED
         return TransitionFailure.STOP
 
-    def _click(self, click: CompiledPagination, before: list[str]) -> tuple[bool, str]:
+    def _click(self, click: CompiledPagination, before: DOMState) -> tuple[bool, str]:
         browser = self.browser
         logger.info("Executing pagination action: %s", click.description)
         try:
@@ -155,16 +153,14 @@ class PageTransition:
         browser = self.browser
         document = browser.document
         if browser.page.url != previous_url:
-            if not browser.go_back(previous_url):
+            if not document.go_back(previous_url):
                 return False
             document.stabilize()
             if document.response is not previous_response:
                 if self.cookies.ensure().status == "failed":
                     return False
                 document.stabilize()
-            if browser.page.url != previous_url or (
-                document.response is not None and document.response.status >= 400
-            ):
+            if browser.page.url != previous_url or document.failed_response is not None:
                 return False
         # Same-URL filter changes cannot safely be undone here.
         if set(self.collection.identities()) != set(previous_ids):

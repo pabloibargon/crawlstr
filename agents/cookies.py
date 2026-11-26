@@ -2,8 +2,8 @@ import logging
 
 from playwright.sync_api import Error, Locator
 
-from browser import AgentBrowser, AgentBrowserException, Candidate, FinishStatus
-from browser.actions import can_click
+from browser import Action, AgentBrowser, AgentBrowserException, Candidate, FinishStatus
+from browser.actions import Click, can_click
 from decision import DecisionClient
 
 from .actions import ActionHistory, choose_action, execute_action
@@ -32,7 +32,7 @@ def _replay(browser: AgentBrowser, clicks: tuple[Locator, ...]) -> bool:
             if browser.page.url != url or set(browser.page.context.pages) != pages:
                 logger.warning("Compiled cookie action left its original page")
                 return False
-            if browser.document.response is not None and browser.document.response.status >= 400:
+            if browser.document.failed_response is not None:
                 return False
         # Reproduce the observed postcondition of the successful cookie sequence.
         clicks[-1].wait_for(state="hidden", timeout=3000)
@@ -71,7 +71,7 @@ class CookieConsent:
             self._plans.pop(origin, None)
             if browser.page.url != url or set(browser.page.context.pages) != pages:
                 return FinishStatus(status="failed")
-            if browser.document.response is not None and browser.document.response.status >= 400:
+            if browser.document.failed_response is not None:
                 return FinishStatus(status="failed")
             logger.info("Rediscovering cookie actions after incomplete replay")
 
@@ -85,7 +85,7 @@ class CookieConsent:
             logger.info("Cookie step %d/%d", step + 1, self.max_steps)
             logger.debug("ARIA view:\n%s", browser.view.text)
 
-            candidates = browser.view.candidates()
+            candidates: dict[str, Candidate[Action | FinishStatus]] = dict(browser.view.candidates())
             if browser.view.is_root:
                 candidates["finish_success"] = Candidate(
                     action=FinishStatus(status="success"),
@@ -137,7 +137,9 @@ class CookieConsent:
                         logger.warning("Could not confirm compiled cookie postcondition: %s", exc)
                 return action
 
-            target = browser.view.action_locator(action) if action.verb == "click" else None
+            target = (
+                browser.view.resolve_reference(action.reference) if isinstance(action, Click) else None
+            )
             if execute_action(browser, action, candidate.description, history):
                 if target is not None:
                     clicks.append(target)

@@ -1,12 +1,12 @@
 """Scoped browser observations, reference resolution and candidate generation."""
 import logging
 
-from playwright.sync_api import Error, Locator, Response, TimeoutError
+from playwright.sync_api import Error, Frame, Locator, Response, TimeoutError
 
-from .actions import Action, Candidate
+from .actions import Action, AgentBrowserException, Candidate, Click, Inspect, Reset
 from .aria import RenderedView, hidden_block_snapshots, render_view
 from .document import BrowserDocument
-from .js import load
+from .js import read
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +21,11 @@ class BrowserView:
         self._information_document: tuple[str, Response | None] | None = None
         self._information_groups: list[list[Locator]] = []
         self._hidden_blocks: dict[str, list[list]] | None = None
+        self.page.on("framenavigated", self._on_frame_navigated)
+
+    def _on_frame_navigated(self, frame: Frame) -> None:
+        if frame == self.page.main_frame:
+            self.reset()
 
     def remember_information_groups(self, groups: list[list[Locator]]) -> None:
         self._information_document = (self.page.url, self.document.response)
@@ -73,39 +78,40 @@ class BrowserView:
         self._current_loc = locator
         self.is_root = False
 
-    def action_locator(self, action: Action) -> Locator:
-        if action.reference is None:
-            raise ValueError("Missing element reference")
-        return self._rendered.references[action.reference]
+    def resolve_reference(self, reference: int) -> Locator:
+        try:
+            return self._rendered.references[reference]
+        except KeyError as exc:
+            raise AgentBrowserException(f"Element reference {reference} is unavailable.") from exc
 
     def candidates(
         self, *, excluded_urls: set[str] | None = None
-    ) -> dict[str, Candidate]:
-        candidates = {}
-        unavailable_urls = self.document.failed_urls | (excluded_urls or set())
+    ) -> dict[str, Candidate[Action]]:
+        candidates: dict[str, Candidate[Action]] = {}
+        check_links = bool(excluded_urls) or self.document.has_unavailable_destinations
 
         for (verb, ref), description in self._rendered.actions.items():
-            if verb == "click" and (unavailable_urls or self.document.rate_limited_hosts):
-                try:
-                    href = self._rendered.references[ref].evaluate(
-                        load("closest_link"), timeout=1000,
-                    )
-                except Error:
-                    continue
-                if href and (
-                    href in unavailable_urls or self.document.is_unavailable(href)
-                ):
-                    continue
+            if verb == "click" and check_links and self._excluded_link(ref, excluded_urls):
+                continue
 
-            candidates[f"{verb}_{ref}"] = Candidate(
-                action=Action(verb=verb, reference=ref),
-                description=description,
-            )
+            action: Action = Click(ref) if verb == "click" else Inspect(ref)
+            candidates[f"{verb}_{ref}"] = Candidate(action, description)
 
         if not self.is_root:
             candidates["reset"] = Candidate(
-                action=Action(verb="reset"),
+                action=Reset(),
                 description="Return to the full page view.",
             )
 
         return candidates
+
+    def _excluded_link(self, reference: int, excluded_urls: set[str] | None) -> bool:
+        locator = self._rendered.references[reference]
+        try:
+            href = read(self.page, locator.evaluate, "closest_link", timeout=1000)
+        except Error:
+            return True
+        return bool(href) and (
+            (excluded_urls is not None and href in excluded_urls)
+            or self.document.is_unavailable(href)
+        )

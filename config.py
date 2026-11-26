@@ -1,4 +1,5 @@
 """Typed settings and the single place where YAML defaults are applied."""
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,7 +11,6 @@ class ModelSettings:
     base_url: str
     model: str
     timeout: float
-    trace_path: Path | None
     history_token_budget: int
 
 
@@ -29,25 +29,22 @@ class AgentSettings:
 
 
 @dataclass(frozen=True)
-class Settings:
+class Config:
     model: ModelSettings
     agent: AgentSettings
     log_level: str
 
     @classmethod
-    def load(cls, path: Path) -> "Settings":
+    def load(cls, path: Path) -> "Config":
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
         llm = config["llm"]
         agent = config.get("agent", {})
         description = agent.get("information_description", "funding opportunities")
-        trace_path = llm.get("decision_trace")
-
         return cls(
             model=ModelSettings(
                 base_url=llm["base_url"].rstrip("/") + "/",
                 model=llm["model"],
                 timeout=llm.get("timeout", 60),
-                trace_path=path.parent / trace_path if trace_path else None,
                 history_token_budget=llm.get("history_token_budget", 512),
             ),
             agent=AgentSettings(

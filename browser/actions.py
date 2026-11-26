@@ -1,34 +1,49 @@
 """Browser action vocabulary shared by the agents and view renderer."""
-from typing import Literal
+from dataclasses import dataclass
+from typing import Generic, Literal, TypeVar
 
 from playwright.sync_api import Locator
-from pydantic import BaseModel
-
-ActionVerb = Literal["click", "inspect", "reset", "search", "back"]
 
 
 class AgentBrowserException(Exception):
     pass
 
 
-class ElementNotClickable(AgentBrowserException):
-    def __init__(self):
-        super().__init__("The element could not be clicked. Try another element.")
+@dataclass(frozen=True)
+class Click:
+    reference: int
 
 
-class Action(BaseModel):
-    verb: ActionVerb
-    reference: int | None = None
-    query: str | None = None
+@dataclass(frozen=True)
+class Inspect:
+    reference: int
 
 
-class FinishStatus(BaseModel):
-    verb: Literal["finish"] = "finish"
+@dataclass(frozen=True)
+class Search:
+    reference: int
+    query: str
+
+
+@dataclass(frozen=True)
+class Reset:
+    pass
+
+
+Action = Click | Inspect | Search | Reset
+
+
+@dataclass(frozen=True)
+class FinishStatus:
     status: Literal["success", "not found", "failed"]
 
 
-class Candidate(BaseModel):
-    action: Action | FinishStatus
+Choice = TypeVar("Choice", covariant=True)
+
+
+@dataclass(frozen=True)
+class Candidate(Generic[Choice]):
+    action: Choice
     description: str
 
 

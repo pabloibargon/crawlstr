@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Mapping
 
 from browser import Action, AgentBrowser, AgentBrowserException, Candidate
 from decision import DecisionClient
@@ -43,7 +44,7 @@ def choose_action(
     browser: AgentBrowser,
     goal: str,
     history: ActionHistory,
-    candidates: dict[str, Candidate],
+    candidates: Mapping[str, Candidate[object]],
     *,
     instructions: str,
 ) -> str:

@@ -1,34 +1,34 @@
 import json
 import logging
-from pathlib import Path
+from collections.abc import Generator
+from contextlib import contextmanager
 
 import httpx
 
+from config import ModelSettings
+
 logger = logging.getLogger(__name__)
+MAX_DECISION_CANDIDATES = 255
 
 
 class DecisionClient:
-    def __init__(
-        self,
-        client: httpx.Client,
-        model: str,
-        *,
-        trace_path: Path | None = None,
-        history_token_budget: int = 512,
-    ):
-        self.client = client
-        self.model = model
-        self.trace_path = trace_path
-        self.history_token_budget = history_token_budget
+    def __init__(self, http: httpx.Client, settings: ModelSettings):
+        self._http = http
+        self.model = settings.model
+        self.history_token_budget = settings.history_token_budget
         self._tokenizer_available = True
-        if trace_path is not None:
-            trace_path.parent.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    @contextmanager
+    def open(cls, settings: ModelSettings) -> Generator["DecisionClient", None, None]:
+        with httpx.Client(base_url=settings.base_url, timeout=settings.timeout) as http:
+            yield cls(http, settings)
 
     def count_tokens(self, content: str) -> int:
         if self._tokenizer_available:
             try:
-                response = self.client.post(
-                    self.client.base_url.join("../tokenize"),
+                response = self._http.post(
+                    self._http.base_url.join("../tokenize"),
                     json={
                         "model": self.model,
                         "content": content,
@@ -57,8 +57,11 @@ class DecisionClient:
         *,
         instructions: str,
     ) -> str:
-        if len(criteria) > 255:
-            logger.error("Decision has %d candidates; maximum is 255", len(criteria))
+        if len(criteria) > MAX_DECISION_CANDIDATES:
+            logger.error(
+                "Decision has %d candidates; maximum is %d",
+                len(criteria), MAX_DECISION_CANDIDATES,
+            )
             raise ValueError("Too many candidates. Reduce the decision options.")
 
         payload = {
@@ -73,14 +76,15 @@ class DecisionClient:
             },
         }
 
-        estimated_tokens = self.count_tokens(json.dumps(payload, ensure_ascii=False))
-        logger.info(
-            "Decision request: %d candidates | estimated payload tokens: %d%s",
-            len(criteria),
-            estimated_tokens,
-            "" if self._tokenizer_available else " (UTF-8 byte estimate)",
-        )
-        response = self.client.post("systemone", json=payload)
+        if logger.isEnabledFor(logging.DEBUG):
+            estimated_tokens = self.count_tokens(json.dumps(payload, ensure_ascii=False))
+            logger.debug(
+                "Decision request: %d candidates | estimated payload tokens: %d%s",
+                len(criteria),
+                estimated_tokens,
+                "" if self._tokenizer_available else " (UTF-8 byte estimate)",
+            )
+        response = self._http.post("systemone", json=payload)
         try:
             response.raise_for_status()
         except httpx.HTTPStatusError:
@@ -91,12 +95,7 @@ class DecisionClient:
             )
             raise
 
-        result = response.json()
-        if self.trace_path is not None:
-            with self.trace_path.open("a", encoding="utf-8") as trace:
-                trace.write(json.dumps({"request": payload, "response": result}, ensure_ascii=False) + "\n")
-
-        answer = result["answers"]["decision"]
+        answer = response.json()["answers"]["decision"]
         choice = answer["choice"]
         probability = answer["probabilities"][choice]
 

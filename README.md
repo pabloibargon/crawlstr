@@ -33,19 +33,19 @@ main.py / config.py
         agents/pagination.py     next-page exploration and replay
             agents/page_transition.py  transition validation and rollback
         agents/actions.py        model-facing actions and history
-    browser/session.py           browser lifetime and action execution
-        browser/document.py      HTTP state, DOM settling and throttling
+    browser/session.py           Playwright lifetime and action execution
+        browser/document.py      main-frame HTTP status, recovery and DOM settling
         browser/view.py          inspection scope and actionable references
             browser/aria/        snapshots, DOM matching and rendering
         browser/collection.py    locator compilation and consistent extraction
         browser/js/              DOM-side algorithms
-    decision.py                  HTTP decision protocol, token counts and trace
+    decision.py                  decision HTTP client and token counts
 ```
 
-The browser layer owns deterministic browser operations and extraction; it does
-not decide which collection or action is semantically appropriate. The agents
-own decision prompts and policies. The decision client handles only model
-transport, tokenization and tracing. The workflow ties those components together.
+The browser layer handles deterministic browser operations and extraction. The
+view resets its inspection scope on main-frame navigation. The agents own
+decision prompts and policies. The decision client manages its HTTP connection,
+model requests and tokenization. The workflow ties those components together.
 
 ### Runtime lifecycle
 
@@ -69,14 +69,12 @@ it does not guarantee that every extracted record meets every exclusion.
 
 ## Configuration
 
-Edit `config.yml` next to `main.py`. Defaults and path resolution live in
-`config.py`; the YAML keys are unchanged.
+Edit `config.yml` next to `main.py`. Defaults live in `config.py`.
 
 | Setting | Purpose |
 | --- | --- |
 | `llm.base_url`, `llm.model` | Decision server URL and model name |
 | `llm.timeout` | HTTP request timeout in seconds |
-| `llm.decision_trace` | Optional JSONL request/response trace, relative to the config directory |
 | `llm.history_token_budget` | Token budget for recent browser actions (0 disables history) |
 | `agent.start_url` | Starting website |
 | `agent.information_description` | Target information type |
@@ -87,11 +85,7 @@ Edit `config.yml` next to `main.py`. Defaults and path resolution live in
 | `agent.max_pagination_pages` | Maximum pages, including the initial page |
 | `agent.action_interval_seconds` | Minimum interval between browser interactions |
 | `agent.max_retry_after_seconds` | Upper bound for retrying a rate-limited document |
-| `logging.level` | Application logging level; DEBUG includes rendered ARIA views |
-
-The optional decision trace contains the exact model request and successful
-response. Use it to investigate regressions before changing prompts. Traces may
-contain webpage text and are gitignored by default.
+| `logging.level` | Application logging level. DEBUG includes rendered ARIA views and decision payload size estimates |
 
 ## Maintenance boundaries
 
@@ -102,6 +96,6 @@ contain webpage text and are gitignored by default.
   refactoring. A successful click alone is not evidence of successful pagination.
 - Keep the compiled locator as a Playwright locator rather than converting it
   into a guessed CSS representation. The browser may resolve it on a new document.
-- Keep DOM scripts under `browser/js/` and load them through its cached loader.
-- Prefer small, focused changes. Use live traces and realistic listings to
+- Keep DOM scripts under `browser/js/` and run reads through its shared evaluator.
+- Prefer small, focused changes. Use debug logs and realistic listings to
   distinguish discovery failures from browser interaction and compilation failures.

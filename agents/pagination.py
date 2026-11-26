@@ -3,8 +3,8 @@ import logging
 
 from playwright.sync_api import Error
 
-from browser import AgentBrowser, Candidate, FinishStatus
-from browser.actions import can_click
+from browser import Action, AgentBrowser, Candidate, FinishStatus
+from browser.actions import Click, Inspect, can_click
 from browser.collection import CompiledCollection, RecordPage
 from decision import DecisionClient
 
@@ -93,11 +93,11 @@ class PaginationAgent:
                 logger.info("Pagination step %d/%d", step + 1, self.max_steps)
                 logger.debug("ARIA view:\n%s", view.text)
 
-                candidates = {
+                candidates: dict[str, Candidate[Action | FinishStatus]] = {
                     key: candidate for key, candidate in view.candidates().items()
                     if not (
-                        key.startswith("click_")
-                        and str(view.action_locator(candidate.action)) in attempted_clicks
+                        isinstance(candidate.action, Click)
+                        and str(view.resolve_reference(candidate.action.reference)) in attempted_clicks
                     )
                     and (view.text, key) not in attempted_inspections
                 }
@@ -133,14 +133,14 @@ class PaginationAgent:
                 if isinstance(action, FinishStatus):
                     logger.info("Pagination finished: no next page selected")
                     return None
-                if action.verb != "click":
-                    if action.verb == "inspect":
+                if not isinstance(action, Click):
+                    if isinstance(action, Inspect):
                         attempted_inspections.add((view.text, choice))
                     if not execute_action(browser, action, candidate.description, self.history):
                         view.reset()
                     continue
                 click = CompiledPagination(
-                    locator=view.action_locator(action), description=candidate.description,
+                    locator=view.resolve_reference(action.reference), description=candidate.description,
                 )
 
             attempted_clicks.add(str(click.locator))

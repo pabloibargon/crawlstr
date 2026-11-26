@@ -6,7 +6,7 @@ from playwright.sync_api import Locator
 from browser import AgentBrowser
 from browser.aria import role_summary
 from browser.collection import CollectionExtraction, extract_collection
-from browser.js import load
+from browser.js import read
 from decision import DecisionClient
 
 logger = logging.getLogger(__name__)
@@ -81,8 +81,8 @@ def find_information_blocks(
         "record_exclusions": record_exclusions or [],
         "url": page.url,
     }
-    groups: list[list[str]] = body.evaluate(
-        load("information_groups"),
+    groups: list[list[str]] = read(
+        page, body.evaluate, "information_groups",
         {"maxGroups": MAX_GROUPS, "maxExampleLength": MAX_EXAMPLE_LENGTH},
     )
     browser.view.remember_information_groups([[body.locator(selector) for selector in group]

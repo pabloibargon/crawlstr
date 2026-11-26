@@ -1,51 +1,34 @@
-"""Browser session and execution of actions against the current view."""
+"""Playwright session lifetime and execution of browser actions."""
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from urllib.parse import urldefrag, urlsplit
 
-from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
+from playwright.sync_api import (Error, Locator, Page, TimeoutError,
+                                 sync_playwright)
 
-from .actions import Action, AgentBrowserException, ElementNotClickable
+from config import AgentSettings
+
+from .actions import (Action, AgentBrowserException, Click, Inspect, Reset,
+                      Search)
 from .document import BrowserDocument
-from .js import load
+from .js import read
 from .view import BrowserView
 
 logger = logging.getLogger(__name__)
 
 
 class AgentBrowser:
-    def __init__(
-        self,
-        page: Page,
-        response: Response | None = None,
-        *,
-        action_interval_seconds: float = 3.0,
-        max_retry_after_seconds: float = 60.0,
-    ):
+    def __init__(self, page: Page, settings: AgentSettings):
         self.page = page
         self.document = BrowserDocument(
-            page, response,
-            action_interval_seconds=action_interval_seconds,
-            max_retry_after_seconds=max_retry_after_seconds,
+            page, settings.action_interval_seconds, settings.max_retry_after_seconds,
         )
         self.view = BrowserView(self.document)
 
-    def retry_rate_limited_document(self) -> bool:
-        if not self.document.retry_rate_limited_document():
-            return False
-        self.view.reset()
-        return True
-
-    def go_back(self, previous_url: str | None) -> bool:
-        if not self.document.go_back(previous_url):
-            return False
-        self.view.reset()
-        return True
-
     def _link_destination(self, locator: Locator) -> str | None:
         try:
-            href = locator.evaluate(load("link_destination"), timeout=1000)
+            href = read(self.page, locator.evaluate, "link_destination", timeout=1000)
         except Error:
             return None
         if not href:
@@ -59,64 +42,53 @@ class AgentBrowser:
             return None
         return href
 
-    def act(self, action: Action, *, follow_unchanged_link: bool = False) -> str:
-        if action.verb == "reset":
-            self.view.reset()
-            return "Returned to the full page"
+    def act(self, action: Action, follow_unchanged_link: bool = False) -> str:
+        match action:
+            case Reset():
+                self.view.reset()
+                return "Returned to the full page"
 
-        locator = self.view.action_locator(action)
-
-        match action.verb:
-            case "inspect":
-                self.view.inspect(locator)
+            case Inspect(reference):
+                self.view.inspect(self.view.resolve_reference(reference))
                 return "Inspected element"
 
-            case "search":
-                if not action.query:
+            case Search(reference, query):
+                if not query:
                     raise ValueError("Missing search query")
 
+                locator = self.view.resolve_reference(reference)
                 self.document.throttle()
                 try:
-                    locator.fill(action.query, timeout=3000)
+                    locator.fill(query, timeout=3000)
                     locator.press("Enter", timeout=3000)
                 except Error as exc:
                     raise AgentBrowserException("The search field could not be used.") from exc
 
                 self.view.reset()
-                return f"Submitted search for {action.query!r}"
+                return f"Submitted search for {query!r}"
 
-            case "click":
-                return self.click(locator, follow_unchanged_link=follow_unchanged_link)
+            case Click(reference):
+                return self.click(self.view.resolve_reference(reference), follow_unchanged_link)
 
-        raise ValueError(f"Unsupported action: {action.verb}")
-
-    def click(self, locator: Locator, *, follow_unchanged_link: bool = False) -> str:
+    def click(self, locator: Locator, follow_unchanged_link: bool = False) -> str:
         self.document.throttle()
-        destination = (
-            self._link_destination(locator)
-            if follow_unchanged_link
-            else None
-        )
+        destination = self._link_destination(locator) if follow_unchanged_link else None
         if destination is not None:
             logger.info("Click target: %s", destination)
             before = self.document.dom_state()
-            response = self.document.response
-            open_pages = set(self.page.context.pages)
         try:
             locator.click(timeout=3000)
         except Error as exc:
-            raise ElementNotClickable() from exc
+            raise AgentBrowserException(
+                "The element could not be clicked. Try another element."
+            ) from exc
 
         self.view.reset()
         if destination is not None:
             try:
                 self.document.wait_for_dom_change(before, timeout=3000)
             except TimeoutError:
-                if (
-                    self.document.response is response
-                    and set(self.page.context.pages) == open_pages
-                    and self.document.dom_state() == before
-                ):
+                if self.document.dom_state() == before:
                     self.document.throttle()
                     logger.info("Link click had no effect; navigating to %s", destination)
                     try:
@@ -129,26 +101,15 @@ class AgentBrowser:
 
         return "Clicked element. Verify the result."
 
-
     @classmethod
     @contextmanager
-    def open(
-        cls,
-        url: str,
-        *,
-        action_interval_seconds: float = 3.0,
-        max_retry_after_seconds: float = 60.0,
-    ) -> Generator["AgentBrowser", None, None]:
+    def open(cls, settings: AgentSettings) -> Generator["AgentBrowser", None, None]:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
-                response = page.goto(url, wait_until="domcontentloaded")
-                yield cls(
-                    page,
-                    response,
-                    action_interval_seconds=action_interval_seconds,
-                    max_retry_after_seconds=max_retry_after_seconds,
-                )
+                session = cls(page, settings)
+                page.goto(settings.start_url, wait_until="domcontentloaded")
+                yield session
             finally:
                 browser.close()

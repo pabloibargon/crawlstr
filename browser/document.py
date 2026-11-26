@@ -1,34 +1,38 @@
-"""Document lifecycle, HTTP failures and interaction timing for one page."""
+"""Main-frame navigation, HTTP availability and DOM settling."""
 import logging
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from time import monotonic
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Page, Response, TimeoutError
 
-from .js import load
+from .js import load, read
 
 logger = logging.getLogger(__name__)
+
+
+class DOMState(NamedTuple):
+    url: str
+    html: str
 
 
 class BrowserDocument:
     def __init__(
         self,
         page: Page,
-        response: Response | None = None,
-        *,
-        action_interval_seconds: float = 3.0,
-        max_retry_after_seconds: float = 60.0,
+        action_interval_seconds: float,
+        max_retry_after_seconds: float,
     ):
         self.page = page
         self.action_interval_seconds = action_interval_seconds
         self.max_retry_after_seconds = max_retry_after_seconds
         self._retried_rate_limited_urls: set[str] = set()
         self._last_interaction = monotonic()
-        self.response = response
-        self.failed_urls: set[str] = set()
-        self.rate_limited_hosts: set[str] = set()
+        self.response: Response | None = None
+        self._failed_urls: set[str] = set()
+        self._rate_limited_hosts: set[str] = set()
         page.on("response", self._on_response)
 
     @property
@@ -36,33 +40,46 @@ class BrowserDocument:
         return urlsplit(self.page.url)[:2]
 
     def is_unavailable(self, url: str) -> bool:
-        return url in self.failed_urls or urlsplit(url).hostname in self.rate_limited_hosts
+        return url in self._failed_urls or urlsplit(url).hostname in self._rate_limited_hosts
 
-    def remember_failed_response(self, response: Response) -> None:
-        self.failed_urls.add(response.url)
+    @property
+    def has_unavailable_destinations(self) -> bool:
+        return bool(self._failed_urls or self._rate_limited_hosts)
+
+    @property
+    def failed_response(self) -> Response | None:
+        response = self.response
+        return response if response is not None and response.status >= 400 else None
+
+    def check_availability(self, retry: bool = True) -> bool:
+        if retry and self._retry_rate_limited_document():
+            self.stabilize()
+
+        response = self.failed_response
+        if response is None:
+            return True
+
+        logger.warning("Document unavailable: HTTP %s at %s", response.status, response.url)
+        self._failed_urls.add(response.url)
         if response.status == 429:
             host = urlsplit(response.url).hostname
-            if host is not None:
-                self.rate_limited_hosts.add(host)
+            if host is not None and host not in self._rate_limited_hosts:
+                self._rate_limited_hosts.add(host)
                 logger.warning("Rate-limited host excluded for this run: %s", host)
+        return False
 
-    def dom_state(self) -> list[str]:
-        for attempt in range(3):
-            try:
-                return self.page.evaluate(load("dom_state"))
-            except Error as exc:
-                if "Execution context was destroyed" not in str(exc) or attempt == 2:
-                    raise
-                logger.warning("Document changed while reading DOM state; retrying")
-                self.page.wait_for_timeout(250)
-                self.page.wait_for_load_state("domcontentloaded", timeout=5000)
+    def dom_state(self) -> DOMState:
+        url, html = read(self.page, self.page.evaluate, "dom_state")
+        return DOMState(url, html)
 
-    def wait_for_dom_change(self, dom: list[str], *, timeout: float) -> None:
+    def wait_for_dom_change(self, dom: DOMState, *, timeout: float) -> None:
         self.page.wait_for_function(
             load("dom_changed"), arg=dom, polling=200, timeout=timeout
         )
 
-    def wait_for_stable_dom(self, dom: list[str]) -> list[str]:
+    def stabilize(self, dom: DOMState | None = None) -> DOMState:
+        if dom is None:
+            dom = self.dom_state()
         deadline = monotonic() + 5
         while (remaining := deadline - monotonic()) > 0:
             try:
@@ -71,9 +88,6 @@ class BrowserDocument:
                 return dom
             dom = self.dom_state()
         return dom
-
-    def stabilize(self) -> list[str]:
-        return self.wait_for_stable_dom(self.dom_state())
 
     def _on_response(self, response: Response) -> None:
         request = response.request
@@ -90,7 +104,7 @@ class BrowserDocument:
             self.page.wait_for_timeout(remaining * 1000)
         self._last_interaction = monotonic()
 
-    def retry_rate_limited_document(self) -> bool:
+    def _retry_rate_limited_document(self) -> bool:
         response = self.response
         if (
             response is None
@@ -158,13 +172,7 @@ class BrowserDocument:
 
         if back_response is not None:
             self.response = back_response
-        if (
-            page.url != previous_url
-            or (
-                self.response is not None
-                and self.response.status >= 400
-            )
-        ):
+        if page.url != previous_url or self.failed_response is not None:
             logger.warning("Could not return to the expected available page; stopping navigation")
             return False
 

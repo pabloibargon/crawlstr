@@ -3,13 +3,14 @@ import logging
 from playwright.sync_api import TimeoutError
 
 from browser import AgentBrowser
+from browser.actions import Click, Search
 from config import AgentSettings
 from decision import DecisionClient
 
 from .actions import ActionHistory
 from .cookies import CookieConsent
 from .information_blocks import find_information_blocks
-from .navigation import NavigationTrail, navigate
+from .navigation import Back, NavigationTrail, navigate
 from .pagination import PaginationAgent
 
 logger = logging.getLogger(__name__)
@@ -23,11 +24,14 @@ def find_or_navigate(
     description = settings.description
     max_steps = settings.max_navigation_steps
     page = browser.page
+    document = browser.document
+    if not document.check_availability():
+        return []
+
     browser.view.reset()
     history = ActionHistory()
     cookies = CookieConsent(client, browser, settings.max_agent_steps)
     trail = NavigationTrail()
-    document = browser.document
     last_checked_dom = None
     cookie_document = None
     stopped = False
@@ -35,20 +39,18 @@ def find_or_navigate(
     for step in range(max_steps + 1):
         dom = document.dom_state()
         if dom != last_checked_dom:
-            dom = document.wait_for_stable_dom(dom)
-        if step < max_steps and browser.retry_rate_limited_document():
-            dom = document.stabilize()
-        response = document.response
-        if response is not None and response.status >= 400:
-            logger.warning("Navigation failed: HTTP %s at %s", response.status, response.url)
-            document.remember_failed_response(response)
-            previous_url = trail.last_url
-            if step == max_steps or not browser.go_back(previous_url):
+            dom = document.stabilize(dom)
+
+        previous_response = document.response
+        if not document.check_availability(retry=step < max_steps):
+            if step == max_steps or not document.go_back(trail.last_url):
                 return []
             trail.forget_page_attempts(page.url)
             continue
+        if document.response is not previous_response:
+            dom = document.dom_state()
 
-        if (document.origin, response) != cookie_document:
+        if (document.origin, document.response) != cookie_document:
             logger.info("Checking cookies at %s", page.url)
             browser.view.reset()
             status = cookies.ensure()
@@ -56,10 +58,7 @@ def find_or_navigate(
                 return []
 
             dom = document.stabilize()
-            if (
-                document.response is not None
-                and document.response.status >= 400
-            ):
+            if document.failed_response is not None:
                 continue
             cookie_document = (document.origin, document.response)
             browser.view.reset()
@@ -67,7 +66,7 @@ def find_or_navigate(
         trail.visit(page.url)
 
         if dom != last_checked_dom:
-            if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
+            if last_checked_dom is not None and dom.url != last_checked_dom.url:
                 browser.view.reset()
             last_checked_dom = dom
             trail.forget_inspections()
@@ -102,26 +101,26 @@ def find_or_navigate(
             search_queries=settings.search_queries,
             previous_url=previous_url,
         )
-        if action is None or action.verb == "back":
+        if action is None or isinstance(action, Back):
             if previous_url is None:
                 stopped = True
                 continue
 
             exhausted_url = trail.abandon_current()
             logger.info("No matching records at %s; trying another route", exhausted_url)
-            if not browser.go_back(previous_url):
+            if not document.go_back(previous_url):
                 return []
             trail.forget_page_attempts(page.url)
             history.record(
                 exhausted_url, "Return to previous page",
                 f"Returned to {previous_url} after finding no matching records",
             )
-        elif action.verb in {"click", "search"}:
+        elif isinstance(action, (Click, Search)):
             try:
                 document.wait_for_dom_change(dom, timeout=3000)
             except TimeoutError:
                 logger.info("No URL or DOM change after navigation action")
-            if page.url != dom[0]:
+            if page.url != dom.url:
                 logger.info("Navigated to %s", page.url)
             for opened in page.context.pages:
                 if opened not in open_pages:
