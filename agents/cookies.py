@@ -45,10 +45,6 @@ def accept_cookies(
                     "found after examining the page."
                 ),
             )
-        candidates["finish_failed"] = Candidate(
-            action=FinishStatus(status="failed"),
-            description="The goal cannot be completed.",
-        )
         choice = client.decide(
             state=state,
             criteria={key: candidate.description for key, candidate in candidates.items()},
