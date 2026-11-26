@@ -2,7 +2,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Literal
 
-from playwright.sync_api import Error, Locator, Page, TimeoutError, sync_playwright
+from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
 
 from aria_tree import view
@@ -35,12 +35,23 @@ class Candidate(BaseModel):
 
 
 class AgentBrowser:
-    def __init__(self, page: Page):
+    def __init__(self, page: Page, response: Response | None = None):
         self.page = page
+        self.document_response = response
+        page.on("response", self._on_response)
         self._references: dict[int, Locator] = {}
         self._current_loc = self.page.locator("body")
         self.is_root = True
         self.update_view()
+
+    def _on_response(self, response: Response) -> None:
+        request = response.request
+        if (
+            request.resource_type == "document"
+            and request.is_navigation_request()
+            and request.frame == self.page.main_frame
+        ):
+            self.document_response = response
 
     def update_view(self):
         self.view, self._references, self._available_actions = view(
@@ -115,7 +126,7 @@ class AgentBrowser:
             browser = playwright.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
-                page.goto(url, wait_until="domcontentloaded")
-                yield cls(page)
+                response = page.goto(url, wait_until="domcontentloaded")
+                yield cls(page, response)
             finally:
                 browser.close()
