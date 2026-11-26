@@ -2,6 +2,7 @@ llm:
   base_url: http://localhost:11434/v1
   model: d1-3b
   timeout: 60
+  decision_trace: decision-trace.jsonl
 
 agent:
   start_url: https://ec.europa.eu/

@@ -30,7 +30,12 @@ def main() -> None:
             max_retry_after_seconds=agent.get("max_retry_after_seconds", 60.0),
         ) as browser,
     ):
-        client = DecisionClient(http, llm["model"])
+        trace_path = llm.get("decision_trace")
+        client = DecisionClient(
+            http,
+            llm["model"],
+            trace_path=config_path.parent / trace_path if trace_path else None,
+        )
 
         browser.retry_rate_limited_document()
         response = browser.document_response

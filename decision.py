@@ -1,10 +1,22 @@
+import json
+from pathlib import Path
+
 import httpx
 
 
 class DecisionClient:
-    def __init__(self, client: httpx.Client, model: str):
+    def __init__(
+        self,
+        client: httpx.Client,
+        model: str,
+        *,
+        trace_path: Path | None = None,
+    ):
         self.client = client
         self.model = model
+        self.trace_path = trace_path
+        if trace_path is not None:
+            trace_path.parent.mkdir(parents=True, exist_ok=True)
 
     def decide(
         self,
@@ -31,7 +43,12 @@ class DecisionClient:
         response = self.client.post("systemone", json=payload)
         response.raise_for_status()
 
-        answer = response.json()["answers"]["decision"]
+        result = response.json()
+        if self.trace_path is not None:
+            with self.trace_path.open("a", encoding="utf-8") as trace:
+                trace.write(json.dumps({"request": payload, "response": result}, ensure_ascii=False) + "\n")
+
+        answer = result["answers"]["decision"]
         choice = answer["choice"]
         probability = answer["probabilities"][choice]
 
