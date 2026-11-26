@@ -33,6 +33,42 @@ def wait_for_stable_dom(page: Page, dom: list[str]) -> list[str]:
     return dom
 
 
+def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> bool:
+    page = browser.page
+    if (
+        previous_url is None
+        or previous_url == page.url
+        or previous_url in browser.failed_urls
+        or urlsplit(previous_url).hostname in browser.rate_limited_hosts
+    ):
+        print("No safe previous page to return to; stopping navigation")
+        return False
+
+    browser.throttle()
+    browser.document_response = None
+    try:
+        back_response = page.go_back(wait_until="domcontentloaded")
+    except Error as exc:
+        print(f"Could not return to previous page: {exc}")
+        return False
+
+    if back_response is not None:
+        browser.document_response = back_response
+    if (
+        page.url != previous_url
+        or (
+            browser.document_response is not None
+            and browser.document_response.status >= 400
+        )
+    ):
+        print("Could not return to the expected available page; stopping navigation")
+        return False
+
+    print(f"Returned to {page.url}")
+    browser.reset()
+    return True
+
+
 def find_or_navigate(
     client: DecisionClient,
     browser: AgentBrowser,
@@ -45,6 +81,8 @@ def find_or_navigate(
     browser.reset()
     history = []
     attempted_actions: set[tuple[str, str]] = set()
+    exhausted_urls: set[str] = set()
+    path: list[str] = []
     last_checked_dom = None
     cookie_document = None
     stopped = False
@@ -65,41 +103,9 @@ def find_or_navigate(
                     browser.rate_limited_hosts.add(host)
                     print(f"Rate-limited host excluded for this run: {host}")
 
-            previous_url = last_checked_dom[0] if last_checked_dom else None
-            if (
-                previous_url is None
-                or previous_url == page.url
-                or previous_url in browser.failed_urls
-                or urlsplit(previous_url).hostname in browser.rate_limited_hosts
-                or step == max_steps
-            ):
-                print("No safe previous page to return to; stopping navigation")
+            previous_url = path[-1] if path else None
+            if step == max_steps or not return_to_previous_page(browser, previous_url):
                 return []
-
-            failed_page_url = page.url
-            browser.throttle()
-            browser.document_response = None
-            try:
-                back_response = page.go_back(wait_until="domcontentloaded")
-            except Error as exc:
-                print(f"Could not return to previous page: {exc}")
-                return []
-
-            if back_response is not None:
-                browser.document_response = back_response
-            if (
-                page.url == failed_page_url
-                or urlsplit(page.url).hostname in browser.rate_limited_hosts
-                or (
-                    browser.document_response is not None
-                    and browser.document_response.status >= 400
-                )
-            ):
-                print("Could not return to an available page; stopping navigation")
-                return []
-
-            print(f"Returned to {page.url}")
-            browser.reset()
             continue
 
         document = (urlsplit(page.url)[:2], response)
@@ -119,6 +125,9 @@ def find_or_navigate(
             cookie_document = (urlsplit(page.url)[:2], browser.document_response)
             browser.reset()
 
+        if not path or path[-1] != page.url:
+            path.append(page.url)
+
         if dom != last_checked_dom:
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
                 browser.reset()
@@ -132,9 +141,37 @@ def find_or_navigate(
             break
 
         print(f"\n--- Navigation step {step + 1}/{max_steps} ---")
-        action = navigate(client, browser, description, history, attempted_actions)
+        previous_url = path[-2] if len(path) > 1 else None
+        if previous_url in browser.failed_urls or (
+            previous_url is not None
+            and urlsplit(previous_url).hostname in browser.rate_limited_hosts
+        ):
+            previous_url = None
+
+        action = navigate(
+            client,
+            browser,
+            description,
+            history,
+            attempted_actions,
+            exhausted_urls=exhausted_urls,
+            previous_url=previous_url,
+        )
         if isinstance(action, FinishStatus):
-            stopped = True
+            if previous_url is None:
+                stopped = True
+                continue
+
+            exhausted_url = path.pop()
+            exhausted_urls.add(exhausted_url)
+            print(f"No matching records at {exhausted_url}; trying another route")
+            if not return_to_previous_page(browser, previous_url):
+                return []
+            history.append({
+                "url": exhausted_url,
+                "action": "Return to previous page",
+                "outcome": f"Returned to {previous_url} after finding no matching records",
+            })
         elif action.verb in {"click", "search"}:
             try:
                 page.wait_for_function(

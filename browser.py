@@ -176,11 +176,14 @@ class AgentBrowser:
 
         raise ValueError(f"Unsupported action: {action.verb}")
 
-    def candidates(self) -> dict[str, Candidate]:
+    def candidates(
+        self, *, excluded_urls: set[str] | None = None
+    ) -> dict[str, Candidate]:
         candidates = {}
+        unavailable_urls = self.failed_urls | (excluded_urls or set())
 
         for (verb, ref), description in self._available_actions.items():
-            if verb == "click" and (self.failed_urls or self.rate_limited_hosts):
+            if verb == "click" and (unavailable_urls or self.rate_limited_hosts):
                 try:
                     href = self._references[ref].evaluate(
                         """element => {
@@ -192,7 +195,7 @@ class AgentBrowser:
                 except Error:
                     continue
                 if href and (
-                    href in self.failed_urls
+                    href in unavailable_urls
                     or urlsplit(href).hostname in self.rate_limited_hosts
                 ):
                     continue
