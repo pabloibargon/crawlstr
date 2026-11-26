@@ -11,6 +11,7 @@ def navigate(
     history: list[dict[str, str]],
     attempted_actions: set[tuple[str, str]],
     *,
+    search_queries: list[str],
     exhausted_urls: set[str],
     previous_url: str | None,
 ) -> Action | None:
@@ -54,13 +55,14 @@ def navigate(
         )):
             continue
 
-        key = f"search_{action.reference}"
-        if (browser.view, key) in attempted_actions:
-            continue
-        candidates[key] = Candidate(
-            action=Action(verb="search", reference=action.reference, query=description),
-            description=f"Search for {description!r} using {candidate.description.removeprefix('Click ')}",
-        )
+        for index, query in enumerate(search_queries, start=1):
+            key = f"search_{action.reference}_{index}"
+            if (browser.view, key) in attempted_actions:
+                continue
+            candidates[key] = Candidate(
+                action=Action(verb="search", reference=action.reference, query=query),
+                description=f"Search for {query!r} using {candidate.description.removeprefix('Click ')}",
+            )
 
     if any(key.startswith("search_") for key in candidates):
         candidates = {
@@ -91,7 +93,7 @@ def navigate(
                 "Select the next browser action that brings you closer to a page "
                 "listing actual individual items of the requested kind. No matching "
                 "group has been detected yet. Follow relevant links or open navigation "
-                "menus. Use a search action to enter the requested description and submit "
+                "menus. Use a search action to enter a configured query and submit "
                 "a search. Inspect promising containers when details are hidden. "
                 "Return to the full page if the inspected section is not useful. "
                 "Prefer listings over unrelated pages or individual item details. "

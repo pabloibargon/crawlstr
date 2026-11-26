@@ -7,6 +7,8 @@ agent:
   start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
   max_steps: 20
   information_description: funding opportunities
+  search_queries:
+    - funding opportunities
   max_navigation_steps: 20
   action_interval_seconds: 3.0
   max_retry_after_seconds: 60.0

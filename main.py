@@ -74,6 +74,7 @@ def find_or_navigate(
     browser: AgentBrowser,
     description: str,
     *,
+    search_queries: list[str],
     max_steps: int,
     max_cookie_steps: int,
 ) -> list[str]:
@@ -154,6 +155,7 @@ def find_or_navigate(
             description,
             history,
             attempted_actions,
+            search_queries=search_queries,
             exhausted_urls=exhausted_urls,
             previous_url=previous_url,
         )
@@ -228,6 +230,7 @@ def main() -> None:
             client,
             browser,
             description,
+            search_queries=agent.get("search_queries", [description]),
             max_steps=agent.get("max_navigation_steps", 20),
             max_cookie_steps=max_steps,
         )
