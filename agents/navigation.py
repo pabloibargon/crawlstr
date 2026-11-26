@@ -4,7 +4,7 @@ from urllib.parse import urldefrag
 from browser import Action, AgentBrowser, Candidate
 from decision import DecisionClient
 
-from .actions import choose_action, execute_action
+from .actions import ActionHistory, choose_action, execute_action
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +13,7 @@ def navigate(
     client: DecisionClient,
     browser: AgentBrowser,
     description: str,
-    history: list[dict[str, str]],
+    history: ActionHistory,
     attempted_actions: set[tuple[str, str, str]],
     *,
     search_queries: list[str],

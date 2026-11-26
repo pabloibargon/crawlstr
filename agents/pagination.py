@@ -9,8 +9,8 @@ from browser import AgentBrowser, AgentBrowserException, Candidate, FinishStatus
 from browser.collection import CompiledCollection
 from decision import DecisionClient
 
-from .actions import choose_action, execute_action
-from .cookies import CookiePlans, accept_cookies
+from .actions import ActionHistory, choose_action, execute_action
+from .cookies import CookieConsent
 
 logger = logging.getLogger(__name__)
 
@@ -125,10 +125,10 @@ def advance_page(
     previous_ids: list[str],
     previous_blocks: list[str],
     seen: set[str],
-    history: list[dict[str, str]],
+    history: ActionHistory,
     *,
     compiled: CompiledPagination | None,
-    cookie_plans: CookiePlans,
+    cookies: CookieConsent,
     max_steps: int,
 ) -> PageAdvance | None:
     logger.info("Checking pagination at %s", browser.page.url)
@@ -235,7 +235,7 @@ def advance_page(
             if exc.__cause__ is not None:
                 logger.warning("Browser error: %s", exc.__cause__)
 
-        history.append({"url": previous_url, "action": click.description, "outcome": outcome})
+        history.record(previous_url, click.description, outcome)
         current_url = browser.page.url
         opened_tabs = set(browser.page.context.pages) - open_pages
         for tab in opened_tabs:
@@ -253,7 +253,7 @@ def advance_page(
                 logger.warning("Pagination failed: HTTP %s at %s", response.status, response.url)
                 return None
             if response is not previous_response:
-                status = accept_cookies(client, browser, max_steps, plans=cookie_plans)
+                status = cookies.ensure()
                 if status.status == "failed":
                     logger.warning("Cookie check failed during pagination")
                     return None
@@ -302,17 +302,17 @@ def advance_page(
                 changes_path=click.changes_path or changes_path,
             )
             logger.info("Validated pagination; compiled target: %s", learned.locator)
-            history[-1]["outcome"] = "Advanced listing; compiled collection contains new records"
+            history.revise_last_outcome("Advanced listing; compiled collection contains new records")
             return PageAdvance(learned, current_ids, current_blocks)
 
         logger.warning("Rejected pagination action: no validated new page of the compiled listing")
-        history[-1]["outcome"] = "Rejected: did not advance the compiled listing"
+        history.revise_last_outcome("Rejected: did not advance the compiled listing")
         if browser.page.url != previous_url:
             if not browser.go_back(previous_url):
                 return None
             browser.document.wait_for_stable_dom(browser.document.dom_state())
             if browser.document.response is not previous_response:
-                status = accept_cookies(client, browser, max_steps, plans=cookie_plans)
+                status = cookies.ensure()
                 if status.status == "failed":
                     return None
                 browser.document.wait_for_stable_dom(browser.document.dom_state())

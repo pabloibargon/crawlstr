@@ -6,7 +6,8 @@ from playwright.sync_api import Error, TimeoutError
 from browser import AgentBrowser
 from decision import DecisionClient
 
-from .cookies import CookiePlans, accept_cookies
+from .actions import ActionHistory
+from .cookies import CookieConsent
 from .information_blocks import DiscoveredInformation, find_information_blocks
 from .navigation import navigate
 from .pagination import advance_page
@@ -22,14 +23,14 @@ def collect_paginated_blocks(
     *,
     max_pages: int,
     max_agent_steps: int,
-    cookie_plans: CookiePlans,
+    cookies: CookieConsent,
 ) -> list[str]:
     collected = list(discovery.blocks)
     collection = discovery.collection
     if max_pages <= 1 or collection is None:
         return collected
 
-    history = []
+    history = ActionHistory()
     compiled = None
     previous_blocks = discovery.blocks
     previous_ids = discovery.identities
@@ -40,7 +41,7 @@ def collect_paginated_blocks(
             result = advance_page(
                 client, browser, description, collection, previous_ids,
                 previous_blocks, seen, history,
-                compiled=compiled, cookie_plans=cookie_plans,
+                compiled=compiled, cookies=cookies,
                 max_steps=max_agent_steps,
             )
         except Error as exc:
@@ -79,8 +80,8 @@ def find_or_navigate(
 ) -> list[str]:
     page = browser.page
     browser.view.reset()
-    history = []
-    cookie_plans: CookiePlans = {}
+    history = ActionHistory()
+    cookies = CookieConsent(client, browser, max_agent_steps)
     attempted_actions: set[tuple[str, str, str]] = set()
     exhausted_urls: set[str] = set()
     path: list[str] = []
@@ -118,7 +119,7 @@ def find_or_navigate(
         if document != cookie_document:
             logger.info("Checking cookies at %s", page.url)
             browser.view.reset()
-            status = accept_cookies(client, browser, max_agent_steps, plans=cookie_plans)
+            status = cookies.ensure()
             if status.status == "failed":
                 return []
 
@@ -159,7 +160,7 @@ def find_or_navigate(
                     discovery,
                     max_pages=max_pagination_pages,
                     max_agent_steps=max_agent_steps,
-                    cookie_plans=cookie_plans,
+                    cookies=cookies,
                 )
 
         if stopped or step == max_steps:
@@ -199,11 +200,10 @@ def find_or_navigate(
                 attempt for attempt in tuple(attempted_actions)
                 if attempt[0] == urldefrag(page.url).url
             )
-            history.append({
-                "url": exhausted_url,
-                "action": "Return to previous page",
-                "outcome": f"Returned to {previous_url} after finding no matching records",
-            })
+            history.record(
+                exhausted_url, "Return to previous page",
+                f"Returned to {previous_url} after finding no matching records",
+            )
         elif action.verb in {"click", "search"}:
             try:
                 browser.document.wait_for_dom_change(dom, timeout=3000)
