@@ -3,7 +3,7 @@ import logging
 
 from playwright.sync_api import Error, Frame, Locator, Response, TimeoutError
 
-from .actions import Action, AgentBrowserException, Candidate, Click, Inspect, Reset
+from .actions import Action, AgentBrowserException, Candidate, Click, Reset
 from .aria import RenderedView, hidden_block_snapshots, render_view
 from .document import BrowserDocument
 from .js import read
@@ -36,7 +36,7 @@ class BrowserView:
     def text(self) -> str:
         return self._rendered.text
 
-    def update(self) -> None:
+    def _render(self) -> None:
         if self._information_document != (self.page.url, self.document.response):
             self.remember_information_groups([])
 
@@ -84,18 +84,19 @@ class BrowserView:
         except KeyError as exc:
             raise AgentBrowserException(f"Element reference {reference} is unavailable.") from exc
 
-    def candidates(
+    def observe(
         self, *, excluded_urls: set[str] | None = None
     ) -> dict[str, Candidate[Action]]:
-        candidates: dict[str, Candidate[Action]] = {}
-        check_links = bool(excluded_urls) or self.document.has_unavailable_destinations
-
-        for (verb, ref), description in self._rendered.actions.items():
-            if verb == "click" and check_links and self._excluded_link(ref, excluded_urls):
-                continue
-
-            action: Action = Click(ref) if verb == "click" else Inspect(ref)
-            candidates[f"{verb}_{ref}"] = Candidate(action, description)
+        """Refresh the scoped view and return actions for its current references."""
+        self._render()
+        logger.debug("ARIA view:\n%s", self.text)
+        candidates = self._rendered.actions.copy()
+        if excluded_urls or self.document.has_unavailable_destinations:
+            candidates = {
+                key: candidate for key, candidate in candidates.items()
+                if not isinstance(candidate.action, Click)
+                or not self._excluded_link(candidate.action.reference, excluded_urls)
+            }
 
         if not self.is_root:
             candidates["reset"] = Candidate(

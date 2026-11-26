@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import yaml
 from playwright.sync_api import Locator
 
+from ..actions import Action, Candidate, Click, Inspect
 from .matching import children, match_nodes, split_nodes
 from .snapshots import HIDDEN_BLOCK, MAX_CHILDREN, preview, read_snapshot
 
@@ -38,7 +39,7 @@ def _render(
     items: list,
     candidates: Iterable[tuple[object, Locator]],
     refs: dict[int, Locator],
-    actions: dict[tuple[str, int], str],
+    actions: dict[str, Candidate[Action]],
     depth: int = 0,
     *,
     expanded: bool = False,
@@ -95,6 +96,9 @@ def _render(
         )
 
         name = " ".join(name.split())
+        # ARIA snapshots put the accessible name in quotes after the role.
+        _, _, attributes = name.partition(" ")
+        accessible_name = attributes[1:attributes.rfind('"')] if attributes.startswith('"') else None
         if len(name) > MAX_LABEL_LENGTH:
             name = name[: MAX_LABEL_LENGTH - 3] + "..."
 
@@ -102,13 +106,13 @@ def _render(
             ref = len(refs) + 1
             refs[ref] = loc.normalize()
             if clickable:
-                actions["click", ref] = f"Click {name}"
+                actions[f"click_{ref}"] = Candidate(Click(ref, role, accessible_name), f"Click {name}")
             if inspectable:
                 summary_preview = preview(value)
                 description = f"Inspect {name}"
                 if summary_preview:
                     description += f"; contains: {summary_preview}"
-                actions["inspect", ref] = description
+                actions[f"inspect_{ref}"] = Candidate(Inspect(ref), description)
             name = f"{name} [ref={ref}]"
 
         if isinstance(value, list):
@@ -159,7 +163,7 @@ def _render(
 class RenderedView:
     text: str
     references: dict[int, Locator]
-    actions: dict[tuple[str, int], str]
+    actions: dict[str, Candidate[Action]]
 
 
 def render_view(
@@ -169,7 +173,7 @@ def render_view(
     hidden_blocks: dict[str, list[list]] | None = None,
 ) -> RenderedView:
     refs: dict[int, Locator] = {}
-    actions: dict[tuple[str, int], str] = {}
+    actions: dict[str, Candidate[Action]] = {}
     items = read_snapshot(base, hidden_blocks)
     result = _render(
         items, split_nodes(base, items, hidden_blocks), refs, actions,

@@ -12,6 +12,12 @@ class AgentBrowserException(Exception):
 @dataclass(frozen=True)
 class Click:
     reference: int
+    role: str = ""
+    name: str | None = None
+
+    @property
+    def is_named_link(self) -> bool:
+        return self.role == "link" and self.name is not None
 
 
 @dataclass(frozen=True)

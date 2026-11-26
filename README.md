@@ -26,13 +26,14 @@ collected ARIA snapshots. It does not require a site-specific scraper.
 
 ```text
 main.py / config.py
-    agents/workflow.py           discovery and navigation lifecycle
+    agents/workflow.py           record discovery and pagination
+        agents/navigation.py     explore until the caller recognizes a page
+            agents/routes.py     route selection, search and attempt tracking
         agents/cookies.py        session-local consent plans
-        agents/navigation.py     navigation choices and route tracking
         agents/information_blocks.py  group selection and validation
         agents/pagination.py     next-page exploration and replay
             agents/page_transition.py  transition validation and rollback
-        agents/actions.py        model-facing actions and history
+        agents/actions.py        decisions and history for one browser task
     browser/session.py           Playwright lifetime and action execution
         browser/document.py      main-frame HTTP status, recovery and DOM settling
         browser/view.py          inspection scope and actionable references
@@ -42,10 +43,15 @@ main.py / config.py
     decision.py                  decision HTTP client and token counts
 ```
 
-The browser layer handles deterministic browser operations and extraction. The
-view resets its inspection scope on main-frame navigation. The agents own
-decision prompts and policies. The decision client manages its HTTP connection,
-model requests and tokenization. The workflow ties those components together.
+`NavigationAgent.find` takes a goal, navigation instructions and a page-check
+function. It calls the check on the starting page and after the DOM changes,
+handles unavailable pages and backtracks when a route is exhausted. The first
+result other than `None` ends the search. The workflow supplies the record
+detector as its check and passes the resulting collection to pagination.
+
+The browser view pairs each rendered ARIA observation with typed actions.
+Navigation, consent and pagination each use an `ActionSession` with their own
+prompt and action history. Consent and pagination keep their own replay rules.
 
 ### Runtime lifecycle
 

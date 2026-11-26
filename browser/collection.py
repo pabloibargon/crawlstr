@@ -41,12 +41,9 @@ class CompiledCollection:
             return None
         return RecordPage(blocks=blocks, identities=identities)
 
-    def wait_for_change(
-        self,
-        document: BrowserDocument,
-        previous_ids: list[str],
-        seen: set[str],
-    ) -> list[str]:
+    def read_changed_page(
+        self, document: BrowserDocument, previous_ids: list[str], seen: set[str],
+    ) -> RecordPage | None:
         deadline = monotonic() + 10.0
         previous = set(previous_ids)
         origin = document.origin
@@ -61,7 +58,7 @@ class CompiledCollection:
                 or document.response is not response
             ):
                 logger.warning("Document changed while waiting for the compiled collection")
-                return []
+                return None
 
             current_ids = self.identities()
             now = monotonic()
@@ -70,7 +67,11 @@ class CompiledCollection:
                     stable_ids = current_ids
                     stable_since = now
                 elif now - stable_since >= 1.0:
-                    return current_ids
+                    page = self.read_page(current_ids)
+                    if page is None or document.response is not response or document.origin != origin:
+                        logger.warning("Compiled collection changed while being read")
+                        return None
+                    return page
             else:
                 stable_ids = []
 
@@ -83,7 +84,7 @@ class CompiledCollection:
             "Timed out waiting for a stable collection change; matched %d records, %d unseen",
             len(current_ids), len(set(current_ids) - seen),
         )
-        return []
+        return None
 
 
 def compile_collection(

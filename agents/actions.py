@@ -1,3 +1,4 @@
+"""Model decisions and action history for one browser task."""
 import json
 import logging
 from collections.abc import Mapping
@@ -8,10 +9,14 @@ from decision import DecisionClient
 logger = logging.getLogger(__name__)
 
 
-class ActionHistory:
-    """Recorded browser outcomes and the bounded suffix sent to the model."""
-
-    def __init__(self) -> None:
+class ActionSession:
+    def __init__(
+        self, client: DecisionClient, browser: AgentBrowser, goal: str, *, instructions: str,
+    ):
+        self.client = client
+        self.browser = browser
+        self.goal = goal
+        self.instructions = instructions
         self._entries: list[dict[str, str]] = []
 
     def record(self, url: str, action: str, outcome: str) -> None:
@@ -20,68 +25,48 @@ class ActionHistory:
     def revise_last_outcome(self, outcome: str) -> None:
         self._entries[-1]["outcome"] = outcome
 
-    def recent(self, client: DecisionClient) -> list[dict[str, str]]:
-        recent_actions = []
-        if client.history_token_budget > 0:
-            for index in range(len(self._entries) - 1, -1, -1):
-                suffix = self._entries[index:]
-                content = json.dumps(suffix, ensure_ascii=False)
-                if client.count_tokens(content) > client.history_token_budget:
-                    break
-                recent_actions = suffix
-
+    def _recent_actions(self) -> list[dict[str, str]]:
+        budget = self.client.history_token_budget
+        if budget <= 0:
+            return []
+        start = len(self._entries)
+        while start > 0:
+            content = json.dumps(self._entries[start - 1:], ensure_ascii=False)
+            if self.client.count_tokens(content) > budget:
+                break
+            start -= 1
         logger.debug(
             "Including %d/%d recent actions within history budget of %d tokens",
-            len(recent_actions),
-            len(self._entries),
-            client.history_token_budget,
+            len(self._entries) - start, len(self._entries), budget,
         )
-        return recent_actions
+        return self._entries[start:]
 
+    def choose(self, candidates: Mapping[str, Candidate[object]]) -> str:
+        view = self.browser.view
+        return self.client.decide(
+            state={
+                "goal": self.goal,
+                "url": self.browser.page.url,
+                "scope": "full page" if view.is_root else "element",
+                "page": view.text,
+                "recent_actions": self._recent_actions(),
+            },
+            criteria={key: candidate.description for key, candidate in candidates.items()},
+            instructions=self.instructions,
+        )
 
-def choose_action(
-    client: DecisionClient,
-    browser: AgentBrowser,
-    goal: str,
-    history: ActionHistory,
-    candidates: Mapping[str, Candidate[object]],
-    *,
-    instructions: str,
-) -> str:
-    recent_actions = history.recent(client)
-    return client.decide(
-        state={
-            "goal": goal,
-            "url": browser.page.url,
-            "scope": "full page" if browser.view.is_root else "element",
-            "page": browser.view.text,
-            "recent_actions": recent_actions,
-        },
-        criteria={key: candidate.description for key, candidate in candidates.items()},
-        instructions=instructions,
-    )
+    def execute(self, action: Action, description: str, *, follow_unchanged_link: bool = False) -> bool:
+        url = self.browser.page.url
+        logger.info("Executing action: %s", description)
+        try:
+            outcome = self.browser.act(action, follow_unchanged_link=follow_unchanged_link)
+        except AgentBrowserException as exc:
+            self.record(url, description, str(exc))
+            logger.warning("Action failed: %s", exc)
+            if exc.__cause__ is not None:
+                logger.warning("Browser error: %s", exc.__cause__)
+            return False
 
-
-def execute_action(
-    browser: AgentBrowser,
-    action: Action,
-    description: str,
-    history: ActionHistory,
-    *,
-    follow_unchanged_link: bool = False,
-) -> bool:
-    url = browser.page.url
-    succeeded = True
-    logger.info("Executing action: %s", description)
-    try:
-        outcome = browser.act(action, follow_unchanged_link=follow_unchanged_link)
-    except AgentBrowserException as exc:
-        succeeded = False
-        outcome = str(exc)
-        logger.warning("Action failed: %s", outcome)
-        if exc.__cause__ is not None:
-            logger.warning("Browser error: %s", exc.__cause__)
-    else:
+        self.record(url, description, outcome)
         logger.info("Action outcome: %s", outcome)
-    history.record(url, description, outcome)
-    return succeeded
+        return True
