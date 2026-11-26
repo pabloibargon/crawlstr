@@ -12,9 +12,9 @@ agent:
   max_steps: 20
   information_description: funding opportunities
   record_definition: >
-    An individual call for applications or proposals through which applicants
-    can obtain funding. The record must describe an opportunity to apply,
-    not a project that has already received funding.
+    An individual funding call for applications or proposals, whether forthcoming,
+    open, closed or cancelled. The record must identify a specific call, not a
+    category of calls or a project that has already received funding.
   record_exclusions:
     - Already funded projects, ongoing or completed
     - Grant awards and funding results
