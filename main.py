@@ -1,32 +1,15 @@
 from pathlib import Path
-from time import monotonic
 from urllib.parse import urldefrag, urlsplit
 
 import httpx
 import yaml
-from playwright.sync_api import Error, Page, TimeoutError
+from playwright.sync_api import Error, TimeoutError
 
 from agents.cookies import accept_cookies
 from agents.information_blocks import find_information_blocks
 from agents.navigation import navigate
-from browser import DOM_CHANGED, DOM_STATE, AgentBrowser
+from browser import AgentBrowser
 from decision import DecisionClient
-
-def wait_for_stable_dom(page: Page, dom: list[str]) -> list[str]:
-    deadline = monotonic() + 5
-    while (remaining := deadline - monotonic()) > 0:
-        try:
-            page.wait_for_function(
-                DOM_CHANGED,
-                arg=dom,
-                polling=200,
-                timeout=min(1000, remaining * 1000),
-            )
-        except TimeoutError:
-            return dom
-        dom = page.evaluate(DOM_STATE)
-    return dom
-
 
 def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> bool:
     page = browser.page
@@ -84,11 +67,11 @@ def find_or_navigate(
     stopped = False
 
     for step in range(max_steps + 1):
-        dom = page.evaluate(DOM_STATE)
+        dom = browser.evaluate("dom_state")
         if dom != last_checked_dom:
-            dom = wait_for_stable_dom(page, dom)
+            dom = browser.wait_for_stable_dom(dom)
         if step < max_steps and browser.retry_rate_limited_document():
-            dom = wait_for_stable_dom(page, page.evaluate(DOM_STATE))
+            dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
         response = browser.document_response
         if response is not None and response.status >= 400:
             print(f"Navigation failed: HTTP {response.status} at {response.url}")
@@ -117,7 +100,7 @@ def find_or_navigate(
             if status.status == "failed":
                 return []
 
-            dom = wait_for_stable_dom(page, page.evaluate(DOM_STATE))
+            dom = browser.wait_for_stable_dom(browser.evaluate("dom_state"))
             if (
                 browser.document_response is not None
                 and browser.document_response.status >= 400
@@ -139,7 +122,7 @@ def find_or_navigate(
                 attempt for attempt in tuple(attempted_actions)
                 if attempt[2].startswith("inspect_")
             )
-            blocks = find_information_blocks(page, client, description)
+            blocks = find_information_blocks(browser, client, description)
             if blocks:
                 return blocks
 
@@ -187,12 +170,7 @@ def find_or_navigate(
             })
         elif action.verb in {"click", "search"}:
             try:
-                page.wait_for_function(
-                    DOM_CHANGED,
-                    arg=dom,
-                    polling=200,
-                    timeout=3000,
-                )
+                browser.wait_for_dom_change(dom, timeout=3000)
             except TimeoutError:
                 print("No URL or DOM change after navigation action")
             if page.url != dom[0]:

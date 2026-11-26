@@ -3,19 +3,17 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from time import monotonic
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urldefrag, urlsplit
 
 from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
 
-from aria_tree import view
+from .aria_tree import view
+from .js import load
 
 ActionVerb = Literal["click", "inspect", "reset", "search", "back"]
 
-DOM_STATE = "() => [location.href, document.body?.innerHTML ?? '']"
-DOM_CHANGED = """([url, html]) => location.href !== url ||
-    (document.body?.innerHTML ?? '') !== html"""
 
 class AgentBrowserException(Exception):
     pass
@@ -65,6 +63,34 @@ class AgentBrowser:
         self._available_actions: dict[tuple[str, int], str] = {}
         self._current_loc = self.page.locator("body")
         self.is_root = True
+
+    def evaluate(
+        self,
+        script: str,
+        arg: Any = None,
+        *,
+        locator: Locator | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        source = load(script)
+        if locator is not None:
+            return locator.evaluate(source, arg, timeout=timeout)
+        return self.page.evaluate(source, arg)
+
+    def wait_for_dom_change(self, dom: list[str], *, timeout: float) -> None:
+        self.page.wait_for_function(
+            load("dom_changed"), arg=dom, polling=200, timeout=timeout
+        )
+
+    def wait_for_stable_dom(self, dom: list[str]) -> list[str]:
+        deadline = monotonic() + 5
+        while (remaining := deadline - monotonic()) > 0:
+            try:
+                self.wait_for_dom_change(dom, timeout=min(1000, remaining * 1000))
+            except TimeoutError:
+                return dom
+            dom = self.evaluate("dom_state")
+        return dom
 
     def _on_response(self, response: Response) -> None:
         request = response.request
@@ -155,17 +181,9 @@ class AgentBrowser:
 
     def _link_destination(self, locator: Locator) -> str | None:
         try:
-            href = locator.evaluate(
-                """element => {
-                    if (!element.matches('a[href]') || element.hasAttribute('download')) {
-                        return null;
-                    }
-                    const target = element.getAttribute('target') ||
-                        document.querySelector('base[target]')?.getAttribute('target') || '';
-                    const href = element.getAttribute('href').trim();
-                    if (!href || (target && target.toLowerCase() !== '_self')) return null;
-                    return new URL(href, document.baseURI).href;
-                }""",
+            href = self.evaluate(
+                "link_destination",
+                locator=locator,
                 timeout=1000,
             )
         except Error:
@@ -221,7 +239,7 @@ class AgentBrowser:
                 )
                 if destination is not None:
                     print(f"Click target: {destination}")
-                    before = self.page.evaluate(DOM_STATE)
+                    before = self.evaluate("dom_state")
                     response = self.document_response
                     open_pages = set(self.page.context.pages)
                 try:
@@ -232,14 +250,12 @@ class AgentBrowser:
                 self.reset()
                 if destination is not None:
                     try:
-                        self.page.wait_for_function(
-                            DOM_CHANGED, arg=before, polling=200, timeout=3000,
-                        )
+                        self.wait_for_dom_change(before, timeout=3000)
                     except TimeoutError:
                         if (
                             self.document_response is response
                             and set(self.page.context.pages) == open_pages
-                            and self.page.evaluate(DOM_STATE) == before
+                            and self.evaluate("dom_state") == before
                         ):
                             self.throttle()
                             print(f"Link click had no effect; navigating to {destination}")
@@ -264,11 +280,9 @@ class AgentBrowser:
         for (verb, ref), description in self._available_actions.items():
             if verb == "click" and (unavailable_urls or self.rate_limited_hosts):
                 try:
-                    href = self._references[ref].evaluate(
-                        """element => {
-                            const link = element.closest('a[href]');
-                            return link ? new URL(link.getAttribute('href'), document.baseURI).href : null;
-                        }""",
+                    href = self.evaluate(
+                        "closest_link",
+                        locator=self._references[ref],
                         timeout=1000,
                     )
                 except Error:
