@@ -1,5 +1,4 @@
 import logging
-from urllib.parse import urldefrag, urlsplit
 
 from playwright.sync_api import TimeoutError
 
@@ -9,7 +8,7 @@ from decision import DecisionClient
 from .actions import ActionHistory
 from .cookies import CookieConsent
 from .information_blocks import find_information_blocks
-from .navigation import navigate
+from .navigation import NavigationTrail, navigate
 from .pagination import PaginationAgent
 
 logger = logging.getLogger(__name__)
@@ -31,69 +30,51 @@ def find_or_navigate(
     browser.view.reset()
     history = ActionHistory()
     cookies = CookieConsent(client, browser, max_agent_steps)
-    attempted_actions: set[tuple[str, str, str]] = set()
-    exhausted_urls: set[str] = set()
-    path: list[str] = []
+    trail = NavigationTrail()
+    document = browser.document
     last_checked_dom = None
     cookie_document = None
     stopped = False
 
     for step in range(max_steps + 1):
-        dom = browser.document.dom_state()
+        dom = document.dom_state()
         if dom != last_checked_dom:
-            dom = browser.document.wait_for_stable_dom(dom)
+            dom = document.wait_for_stable_dom(dom)
         if step < max_steps and browser.retry_rate_limited_document():
-            dom = browser.document.stabilize()
-        response = browser.document.response
+            dom = document.stabilize()
+        response = document.response
         if response is not None and response.status >= 400:
             logger.warning("Navigation failed: HTTP %s at %s", response.status, response.url)
-            browser.document.failed_urls.add(response.url)
-            if response.status == 429:
-                host = urlsplit(response.url).hostname
-                if host is not None:
-                    browser.document.rate_limited_hosts.add(host)
-                    logger.warning("Rate-limited host excluded for this run: %s", host)
-
-            previous_url = path[-1] if path else None
+            document.remember_failed_response(response)
+            previous_url = trail.last_url
             if step == max_steps or not browser.go_back(previous_url):
                 return []
-            # Backtracking may lose an in-page search or an expanded results list.
-            attempted_actions.difference_update(
-                attempt for attempt in tuple(attempted_actions)
-                if attempt[0] == urldefrag(page.url).url
-            )
+            trail.forget_page_attempts(page.url)
             continue
 
-        document = (urlsplit(page.url)[:2], response)
-        if document != cookie_document:
+        if (document.origin, response) != cookie_document:
             logger.info("Checking cookies at %s", page.url)
             browser.view.reset()
             status = cookies.ensure()
             if status.status == "failed":
                 return []
 
-            dom = browser.document.stabilize()
+            dom = document.stabilize()
             if (
-                browser.document.response is not None
-                and browser.document.response.status >= 400
+                document.response is not None
+                and document.response.status >= 400
             ):
                 continue
-            cookie_document = (urlsplit(page.url)[:2], browser.document.response)
+            cookie_document = (document.origin, document.response)
             browser.view.reset()
 
-        if not path or path[-1] != page.url:
-            path.append(page.url)
+        trail.visit(page.url)
 
         if dom != last_checked_dom:
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
                 browser.view.reset()
             last_checked_dom = dom
-            # A changed page can reveal new details inside an unchanged summary.
-            # Keep interaction attempts, but let the agent inspect again.
-            attempted_actions.difference_update(
-                attempt for attempt in tuple(attempted_actions)
-                if attempt[2].startswith("inspect_")
-            )
+            trail.forget_inspections()
             discovery = find_information_blocks(
                 browser,
                 client,
@@ -113,12 +94,7 @@ def find_or_navigate(
             break
 
         logger.info("Navigation step %d/%d", step + 1, max_steps)
-        previous_url = path[-2] if len(path) > 1 else None
-        if previous_url in browser.document.failed_urls or (
-            previous_url is not None
-            and urlsplit(previous_url).hostname in browser.document.rate_limited_hosts
-        ):
-            previous_url = None
+        previous_url = trail.previous_url(document)
 
         open_pages = set(page.context.pages)
         action = navigate(
@@ -126,9 +102,8 @@ def find_or_navigate(
             browser,
             description,
             history,
-            attempted_actions,
+            trail,
             search_queries=search_queries,
-            exhausted_urls=exhausted_urls,
             previous_url=previous_url,
         )
         if action is None or action.verb == "back":
@@ -136,23 +111,18 @@ def find_or_navigate(
                 stopped = True
                 continue
 
-            exhausted_url = path.pop()
-            exhausted_urls.add(exhausted_url)
+            exhausted_url = trail.abandon_current()
             logger.info("No matching records at %s; trying another route", exhausted_url)
             if not browser.go_back(previous_url):
                 return []
-            # Allow reconstruction of the previous page's transient UI.
-            attempted_actions.difference_update(
-                attempt for attempt in tuple(attempted_actions)
-                if attempt[0] == urldefrag(page.url).url
-            )
+            trail.forget_page_attempts(page.url)
             history.record(
                 exhausted_url, "Return to previous page",
                 f"Returned to {previous_url} after finding no matching records",
             )
         elif action.verb in {"click", "search"}:
             try:
-                browser.document.wait_for_dom_change(dom, timeout=3000)
+                document.wait_for_dom_change(dom, timeout=3000)
             except TimeoutError:
                 logger.info("No URL or DOM change after navigation action")
             if page.url != dom[0]:

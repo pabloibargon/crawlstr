@@ -38,6 +38,14 @@ class BrowserDocument:
     def is_unavailable(self, url: str) -> bool:
         return url in self.failed_urls or urlsplit(url).hostname in self.rate_limited_hosts
 
+    def remember_failed_response(self, response: Response) -> None:
+        self.failed_urls.add(response.url)
+        if response.status == 429:
+            host = urlsplit(response.url).hostname
+            if host is not None:
+                self.rate_limited_hosts.add(host)
+                logger.warning("Rate-limited host excluded for this run: %s", host)
+
     def dom_state(self) -> list[str]:
         for attempt in range(3):
             try:

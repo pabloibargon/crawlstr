@@ -2,6 +2,7 @@ import logging
 from urllib.parse import urldefrag
 
 from browser import Action, AgentBrowser, Candidate
+from browser.document import BrowserDocument
 from decision import DecisionClient
 
 from .actions import ActionHistory, choose_action, execute_action
@@ -9,15 +10,60 @@ from .actions import ActionHistory, choose_action, execute_action
 logger = logging.getLogger(__name__)
 
 
+class NavigationTrail:
+    """Visited route, exhausted branches and per-view interaction attempts."""
+
+    def __init__(self) -> None:
+        self._path: list[str] = []
+        self.exhausted_urls: set[str] = set()
+        self._attempts: set[tuple[str, str, str]] = set()
+
+    def visit(self, url: str) -> None:
+        if not self._path or self._path[-1] != url:
+            self._path.append(url)
+
+    @property
+    def last_url(self) -> str | None:
+        return self._path[-1] if self._path else None
+
+    def previous_url(self, document: BrowserDocument) -> str | None:
+        url = self._path[-2] if len(self._path) > 1 else None
+        return url if url is not None and not document.is_unavailable(url) else None
+
+    def abandon_current(self) -> str:
+        url = self._path.pop()
+        self.exhausted_urls.add(url)
+        return url
+
+    def attempted(self, context: tuple[str, str], key: str) -> bool:
+        return (*context, key) in self._attempts
+
+    def remember_attempt(self, context: tuple[str, str], key: str) -> None:
+        self._attempts.add((*context, key))
+
+    def forget_page_attempts(self, url: str) -> None:
+        # Backtracking may lose an in-page search or expanded section.
+        self._attempts.difference_update(
+            attempt for attempt in tuple(self._attempts)
+            if attempt[0] == urldefrag(url).url
+        )
+
+    def forget_inspections(self) -> None:
+        # DOM changes may reveal new details inside an unchanged summary.
+        self._attempts.difference_update(
+            attempt for attempt in tuple(self._attempts)
+            if attempt[2].startswith("inspect_")
+        )
+
+
 def navigate(
     client: DecisionClient,
     browser: AgentBrowser,
     description: str,
     history: ActionHistory,
-    attempted_actions: set[tuple[str, str, str]],
+    trail: NavigationTrail,
     *,
     search_queries: list[str],
-    exhausted_urls: set[str],
     previous_url: str | None,
 ) -> Action | None:
     browser.view.update()
@@ -27,11 +73,11 @@ def navigate(
 
     url = browser.page.url
     action_context = (urldefrag(url).url, browser.view.text)
-    available = browser.view.candidates(excluded_urls=exhausted_urls)
+    available = browser.view.candidates(excluded_urls=trail.exhausted_urls)
     candidates = {
         key: candidate
         for key, candidate in available.items()
-        if (*action_context, key) not in attempted_actions
+        if not trail.attempted(action_context, key)
         and (
             not key.startswith("click_")
             or candidate.description.startswith((
@@ -52,7 +98,7 @@ def navigate(
 
         for index, query in enumerate(search_queries, start=1):
             key = f"search_{action.reference}_{index}"
-            if (*action_context, key) in attempted_actions:
+            if trail.attempted(action_context, key):
                 continue
             candidates[key] = Candidate(
                 action=Action(verb="search", reference=action.reference, query=query),
@@ -113,7 +159,7 @@ def navigate(
         return action
 
     if action.verb != "reset":
-        attempted_actions.add((*action_context, choice))
+        trail.remember_attempt(action_context, choice)
 
     execute_action(
         browser,
