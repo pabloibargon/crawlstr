@@ -79,7 +79,8 @@ def find_information_blocks(
         {"maxGroups": MAX_GROUPS, "maxExampleLength": MAX_EXAMPLE_LENGTH},
         locator=body,
     )
-    browser.remember_information_groups(groups)
+    browser.remember_information_groups([[body.locator(selector) for selector in group]
+                                         for group in groups])
 
     logger.info("Discovering information blocks: %s", description)
     candidates = {}

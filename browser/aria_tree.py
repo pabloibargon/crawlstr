@@ -47,19 +47,19 @@ def _appears_once(items: list, block: list) -> bool:
     return matches == 1
 
 
-def hidden_block_snapshots(body: Locator, groups: list[list[str]]) -> dict[str, list[list]]:
+def hidden_block_snapshots(body: Locator, groups: list[list[Locator]]) -> dict[str, list[list]]:
     large = [group for group in groups if len(group) > MAX_CHILDREN]
     if not large:
         return {}
 
     # Preserve representative records and omit only exact, unambiguous matches.
-    kept = {selector for group in large for selector in (group[0], group[-1])}
-    omitted = dict.fromkeys(selector for group in large for selector in group[1:-1]
-                           if selector not in kept)
+    kept = {str(locator) for group in large for locator in (group[0], group[-1])}
+    omitted = {str(locator): locator for group in large for locator in group[1:-1]
+               if str(locator) not in kept}
     page_items = _snapshot(body)
     hidden = {}
-    for selector in omitted:
-        block = yaml.safe_load(body.locator(selector).aria_snapshot(timeout=1000)) or []
+    for locator in omitted.values():
+        block = yaml.safe_load(locator.aria_snapshot(timeout=1000)) or []
         if block and _appears_once(page_items, block):
             hidden.setdefault(_item_name(block[0]), []).append(block)
     return hidden

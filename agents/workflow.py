@@ -14,42 +14,6 @@ from .pagination import advance_page
 logger = logging.getLogger(__name__)
 
 
-def return_to_previous_page(browser: AgentBrowser, previous_url: str | None) -> bool:
-    page = browser.page
-    if (
-        previous_url is None
-        or previous_url == page.url
-        or previous_url in browser.failed_urls
-        or urlsplit(previous_url).hostname in browser.rate_limited_hosts
-    ):
-        logger.warning("No safe previous page to return to; stopping navigation")
-        return False
-
-    browser.throttle()
-    browser.document_response = None
-    try:
-        back_response = page.go_back(wait_until="domcontentloaded")
-    except Error as exc:
-        logger.warning("Could not return to previous page: %s", exc)
-        return False
-
-    if back_response is not None:
-        browser.document_response = back_response
-    if (
-        page.url != previous_url
-        or (
-            browser.document_response is not None
-            and browser.document_response.status >= 400
-        )
-    ):
-        logger.warning("Could not return to the expected available page; stopping navigation")
-        return False
-
-    logger.info("Returned to %s", page.url)
-    browser.reset()
-    return True
-
-
 def collect_paginated_blocks(
     client: DecisionClient,
     browser: AgentBrowser,
@@ -178,7 +142,7 @@ def find_or_navigate(
                     logger.warning("Rate-limited host excluded for this run: %s", host)
 
             previous_url = path[-1] if path else None
-            if step == max_steps or not return_to_previous_page(browser, previous_url):
+            if step == max_steps or not browser.go_back(previous_url):
                 return []
             # Backtracking may lose an in-page search or an expanded results list.
             attempted_actions.difference_update(
@@ -266,7 +230,7 @@ def find_or_navigate(
             exhausted_url = path.pop()
             exhausted_urls.add(exhausted_url)
             logger.info("No matching records at %s; trying another route", exhausted_url)
-            if not return_to_previous_page(browser, previous_url):
+            if not browser.go_back(previous_url):
                 return []
             # Allow reconstruction of the previous page's transient UI.
             attempted_actions.difference_update(

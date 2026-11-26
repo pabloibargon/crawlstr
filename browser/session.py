@@ -67,10 +67,10 @@ class AgentBrowser:
         self._current_loc = self.page.locator("body")
         self.is_root = True
         self._information_document: tuple[str, Response | None] | None = None
-        self._information_groups: list[list[str]] = []
+        self._information_groups: list[list[Locator]] = []
         self._hidden_blocks: dict[str, list[list]] | None = None
 
-    def remember_information_groups(self, groups: list[list[str]]) -> None:
+    def remember_information_groups(self, groups: list[list[Locator]]) -> None:
         self._information_document = (self.page.url, self.document_response)
         self._information_groups = groups
         self._hidden_blocks = None
@@ -100,6 +100,9 @@ class AgentBrowser:
                 logger.warning("Document changed while reading DOM state; retrying")
                 self.page.wait_for_timeout(250)
                 self.page.wait_for_load_state("domcontentloaded", timeout=5000)
+
+    def evaluate_all(self, script: str, arg: Any = None, *, locator: Locator) -> Any:
+        return locator.evaluate_all(load(script), arg)
 
     def wait_for_dom_change(self, dom: list[str], *, timeout: float) -> None:
         self.page.wait_for_function(
@@ -163,6 +166,15 @@ class AgentBrowser:
         self._current_loc = self.page.locator("body")
         self.is_root = True
 
+    def inspect(self, locator: Locator) -> None:
+        self._current_loc = locator
+        self.is_root = False
+
+    def action_locator(self, action: Action) -> Locator:
+        if action.reference is None:
+            raise ValueError("Missing element reference")
+        return self._references[action.reference]
+
     def throttle(self) -> None:
         remaining = self.action_interval_seconds - (monotonic() - self._last_interaction)
         if remaining > 0:
@@ -218,6 +230,41 @@ class AgentBrowser:
         self.reset()
         return True
 
+    def go_back(self, previous_url: str | None) -> bool:
+        page = self.page
+        if (
+            previous_url is None
+            or previous_url == page.url
+            or previous_url in self.failed_urls
+            or urlsplit(previous_url).hostname in self.rate_limited_hosts
+        ):
+            logger.warning("No safe previous page to return to; stopping navigation")
+            return False
+
+        self.throttle()
+        self.document_response = None
+        try:
+            back_response = page.go_back(wait_until="domcontentloaded")
+        except Error as exc:
+            logger.warning("Could not return to previous page: %s", exc)
+            return False
+
+        if back_response is not None:
+            self.document_response = back_response
+        if (
+            page.url != previous_url
+            or (
+                self.document_response is not None
+                and self.document_response.status >= 400
+            )
+        ):
+            logger.warning("Could not return to the expected available page; stopping navigation")
+            return False
+
+        logger.info("Returned to %s", page.url)
+        self.reset()
+        return True
+
     def _link_destination(self, locator: Locator) -> str | None:
         try:
             href = self.evaluate(
@@ -244,15 +291,11 @@ class AgentBrowser:
             self.reset()
             return "Returned to the full page"
 
-        if action.reference is None:
-            raise ValueError("Missing element reference")
-
-        locator = self._references[action.reference]
+        locator = self.action_locator(action)
 
         match action.verb:
             case "inspect":
-                self._current_loc = locator
-                self.is_root = False
+                self.inspect(locator)
                 return "Inspected element"
 
             case "search":
@@ -270,45 +313,49 @@ class AgentBrowser:
                 return f"Submitted search for {action.query!r}"
 
             case "click":
-                self.throttle()
-                destination = (
-                    self._link_destination(locator)
-                    if follow_unchanged_link
-                    else None
-                )
-                if destination is not None:
-                    logger.info("Click target: %s", destination)
-                    before = self.evaluate("dom_state")
-                    response = self.document_response
-                    open_pages = set(self.page.context.pages)
-                try:
-                    locator.click(timeout=3000)
-                except Error as exc:
-                    raise ElementNotClickable() from exc
-
-                self.reset()
-                if destination is not None:
-                    try:
-                        self.wait_for_dom_change(before, timeout=3000)
-                    except TimeoutError:
-                        if (
-                            self.document_response is response
-                            and set(self.page.context.pages) == open_pages
-                            and self.evaluate("dom_state") == before
-                        ):
-                            self.throttle()
-                            logger.info("Link click had no effect; navigating to %s", destination)
-                            try:
-                                self.page.goto(destination, wait_until="domcontentloaded")
-                            except Error as exc:
-                                raise AgentBrowserException(
-                                    "Direct navigation to the link failed."
-                                ) from exc
-                            return f"Followed link directly to {destination}"
-
-                return "Clicked element. Verify the result."
+                return self.click(locator, follow_unchanged_link=follow_unchanged_link)
 
         raise ValueError(f"Unsupported action: {action.verb}")
+
+    def click(self, locator: Locator, *, follow_unchanged_link: bool = False) -> str:
+        self.throttle()
+        destination = (
+            self._link_destination(locator)
+            if follow_unchanged_link
+            else None
+        )
+        if destination is not None:
+            logger.info("Click target: %s", destination)
+            before = self.evaluate("dom_state")
+            response = self.document_response
+            open_pages = set(self.page.context.pages)
+        try:
+            locator.click(timeout=3000)
+        except Error as exc:
+            raise ElementNotClickable() from exc
+
+        self.reset()
+        if destination is not None:
+            try:
+                self.wait_for_dom_change(before, timeout=3000)
+            except TimeoutError:
+                if (
+                    self.document_response is response
+                    and set(self.page.context.pages) == open_pages
+                    and self.evaluate("dom_state") == before
+                ):
+                    self.throttle()
+                    logger.info("Link click had no effect; navigating to %s", destination)
+                    try:
+                        self.page.goto(destination, wait_until="domcontentloaded")
+                    except Error as exc:
+                        raise AgentBrowserException(
+                            "Direct navigation to the link failed."
+                        ) from exc
+                    return f"Followed link directly to {destination}"
+
+        return "Clicked element. Verify the result."
+
 
     def candidates(
         self, *, excluded_urls: set[str] | None = None
