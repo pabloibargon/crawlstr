@@ -1,15 +1,23 @@
 import logging
+from dataclasses import dataclass
 
 from playwright.sync_api import Locator
 
 from browser import AgentBrowser
 from browser.aria_tree import role_summary
+from browser.collection import CompiledCollection, compile_collection
 from decision import DecisionClient
 
 logger = logging.getLogger(__name__)
 
 MAX_GROUPS = 12
 MAX_EXAMPLE_LENGTH = 750
+
+
+@dataclass(frozen=True)
+class DiscoveredInformation:
+    blocks: list[str]
+    collection: CompiledCollection | None
 
 
 def example_text(locator: Locator) -> str:
@@ -65,7 +73,7 @@ def find_information_blocks(
     *,
     record_definition: str | None = None,
     record_exclusions: list[str] | None = None,
-) -> list[str]:
+) -> DiscoveredInformation | None:
     page = browser.page
     body = page.locator("body")
     state = {
@@ -106,7 +114,7 @@ def find_information_blocks(
 
     if not candidates:
         logger.info("No candidate information groups found")
-        return []
+        return None
 
     while candidates:
         if len(candidates) == 1:
@@ -144,7 +152,11 @@ def find_information_blocks(
                 del criteria[choice]
                 break
         else:
-            return [body.locator(selector).aria_snapshot() for selector in selected]
+            blocks = [body.locator(selector).aria_snapshot() for selector in selected]
+            return DiscoveredInformation(
+                blocks=blocks,
+                collection=compile_collection(browser, selected),
+            )
 
     logger.info("No matching information group after validation")
-    return []
+    return None

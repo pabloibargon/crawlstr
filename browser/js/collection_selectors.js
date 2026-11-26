@@ -1,0 +1,25 @@
+(root, selectors) => {
+    const members = selectors.map(selector => root.querySelector(selector));
+    if (!members.length || members.some(member => !member)) return null;
+    const first = members[0];
+    const parent = first.parentElement;
+    if (members.some(member => member.parentElement !== parent)) return null;
+
+    // Use the same tag, role and immediate-child structure as discovery.
+    // The parent itself is normalized by Playwright, not by this script.
+    const tag = `:scope > ${CSS.escape(first.localName)}`;
+    const role = first.getAttribute('role');
+    const typed = tag + (role === null ? ':not([role])' : `[role="${CSS.escape(role)}"]`);
+    const children = Array.from(first.children, child => CSS.escape(child.localName));
+    const similar = typed + (children.length
+        ? `:has(> ${children[0]}:first-child)`
+        : ':not(:has(> *))');
+    const exact = typed + children.map((name, i) =>
+        `:has(> ${name}:nth-child(${i + 1}))`).join('') +
+        `:not(:has(> :nth-child(${children.length + 1})))`;
+
+    return {
+        parent: parent === root ? null : selectors[0].slice(0, selectors[0].lastIndexOf(' > ')),
+        selectors: [...new Set([tag, typed, similar, exact])],
+    };
+}

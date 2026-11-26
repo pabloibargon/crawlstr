@@ -69,7 +69,7 @@ def collect_paginated_blocks(
                 break
 
             logger.info("Discovering information blocks on page %d/%d", page_number, max_pages)
-            page_blocks = find_information_blocks(
+            discovery = find_information_blocks(
                 browser,
                 client,
                 description,
@@ -80,12 +80,12 @@ def collect_paginated_blocks(
             logger.warning("Browser error during pagination: %s", exc)
             break
 
-        if not page_blocks:
+        if discovery is None or not discovery.blocks:
             logger.info("No matching information blocks on the next page; stopping pagination")
             break
 
         count = len(collected)
-        for block in page_blocks:
+        for block in discovery.blocks:
             if block not in seen:
                 collected.append(block)
                 seen.add(block)
@@ -181,19 +181,19 @@ def find_or_navigate(
                 attempt for attempt in tuple(attempted_actions)
                 if attempt[2].startswith("inspect_")
             )
-            blocks = find_information_blocks(
+            discovery = find_information_blocks(
                 browser,
                 client,
                 description,
                 record_definition=record_definition,
                 record_exclusions=record_exclusions,
             )
-            if blocks:
+            if discovery is not None:
                 return collect_paginated_blocks(
                     client,
                     browser,
                     description,
-                    blocks,
+                    discovery.blocks,
                     max_pages=max_pagination_pages,
                     max_agent_steps=max_agent_steps,
                     record_definition=record_definition,
