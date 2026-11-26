@@ -85,6 +85,14 @@ def _preview(items: list) -> str:
     return "; ".join(labels)
 
 
+def _single_listitem_content(item: object) -> list | None:
+    if isinstance(item, dict) and len(item) == 1:
+        children = item.get("listitem")
+        if isinstance(children, list) and len(children) == 1:
+            return children
+    return None
+
+
 def _render(
     items: list,
     candidates: Iterable[tuple[object, Locator]],
@@ -122,6 +130,24 @@ def _render(
         if role == "separator":
             continue
 
+        # A list item containing one node adds no useful inspection level.
+        # Resolve the actual child before dropping an actionable wrapper.
+        single_child = _single_listitem_content(item)
+        if single_child is not None:
+            child_candidates = (
+                [
+                    candidate
+                    for child in _children(loc)
+                    for candidate in _split(child, _snapshot(child))
+                    if candidate[0] == single_child[0]
+                ]
+                if loc is not None
+                else []
+            )
+            if loc is None or child_candidates:
+                result.extend(_render(single_child, child_candidates, refs, actions, depth))
+                continue
+
         expanded_root = expanded and len(items) == 1
         clickable = role in CLICK_ROLES and "[disabled]" not in name
         inspectable = (
@@ -149,7 +175,20 @@ def _render(
             name = f"{name} [ref={ref}]"
 
         if isinstance(value, list):
-            if inspectable and loc is not None and len(value) > MAX_CHILDREN:
+            if (
+                role == "list"
+                and depth >= REFERENCE_DEPTH
+                and value
+                and all(_single_listitem_content(child) is not None for child in value)
+            ):
+                preview = _preview(value)
+                summary = f"{len(value)} items"
+                if preview:
+                    summary += f"; examples: {preview}"
+                if inspectable and loc is not None:
+                    summary += "; inspect for details"
+                value = summary
+            elif inspectable and loc is not None and len(value) > MAX_CHILDREN:
                 value = f"{len(value)} child nodes hidden; inspect for details"
             elif value and depth < RENDER_DEPTH:
                 child_candidates = (
