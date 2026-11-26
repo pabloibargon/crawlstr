@@ -9,13 +9,8 @@ from playwright.sync_api import Error, Page, TimeoutError
 from agents.cookies import accept_cookies
 from agents.information_blocks import find_information_blocks
 from agents.navigation import navigate
-from browser import AgentBrowser
+from browser import DOM_CHANGED, DOM_STATE, AgentBrowser
 from decision import DecisionClient
-
-DOM_STATE = "() => [location.href, document.body?.innerHTML ?? '']"
-DOM_CHANGED = """([url, html]) => location.href !== url ||
-    (document.body?.innerHTML ?? '') !== html"""
-
 
 def wait_for_stable_dom(page: Page, dom: list[str]) -> list[str]:
     deadline = monotonic() + 5

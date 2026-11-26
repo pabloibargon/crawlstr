@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from time import monotonic
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 from playwright.sync_api import Error, Locator, Page, Response, TimeoutError, sync_playwright
 from pydantic import BaseModel
@@ -12,6 +12,10 @@ from pydantic import BaseModel
 from aria_tree import view
 
 ActionVerb = Literal["click", "inspect", "reset", "search", "back"]
+
+DOM_STATE = "() => [location.href, document.body?.innerHTML ?? '']"
+DOM_CHANGED = """([url, html]) => location.href !== url ||
+    (document.body?.innerHTML ?? '') !== html"""
 
 class AgentBrowserException(Exception):
     pass
@@ -149,7 +153,36 @@ class AgentBrowser:
         self.reset()
         return True
 
-    def act(self, action: Action) -> str:
+    def _link_destination(self, locator: Locator) -> str | None:
+        try:
+            href = locator.evaluate(
+                """element => {
+                    if (!element.matches('a[href]') || element.hasAttribute('download')) {
+                        return null;
+                    }
+                    const target = element.getAttribute('target') ||
+                        document.querySelector('base[target]')?.getAttribute('target') || '';
+                    const href = element.getAttribute('href').trim();
+                    if (!href || (target && target.toLowerCase() !== '_self')) return null;
+                    return new URL(href, document.baseURI).href;
+                }""",
+                timeout=1000,
+            )
+        except Error:
+            return None
+        if not href:
+            return None
+        url = urlsplit(href)
+        if (
+            url.scheme not in {"http", "https"}
+            or urldefrag(href).url == urldefrag(self.page.url).url
+            or href in self.failed_urls
+            or url.hostname in self.rate_limited_hosts
+        ):
+            return None
+        return href
+
+    def act(self, action: Action, *, follow_unchanged_link: bool = False) -> str:
         if action.verb == "reset":
             self.reset()
             return "Returned to the full page"
@@ -181,12 +214,43 @@ class AgentBrowser:
 
             case "click":
                 self.throttle()
+                destination = (
+                    self._link_destination(locator)
+                    if follow_unchanged_link
+                    else None
+                )
+                if destination is not None:
+                    print(f"Click target: {destination}")
+                    before = self.page.evaluate(DOM_STATE)
+                    response = self.document_response
+                    open_pages = set(self.page.context.pages)
                 try:
                     locator.click(timeout=3000)
                 except Error as exc:
                     raise ElementNotClickable() from exc
 
                 self.reset()
+                if destination is not None:
+                    try:
+                        self.page.wait_for_function(
+                            DOM_CHANGED, arg=before, polling=200, timeout=3000,
+                        )
+                    except TimeoutError:
+                        if (
+                            self.document_response is response
+                            and set(self.page.context.pages) == open_pages
+                            and self.page.evaluate(DOM_STATE) == before
+                        ):
+                            self.throttle()
+                            print(f"Link click had no effect; navigating to {destination}")
+                            try:
+                                self.page.goto(destination, wait_until="domcontentloaded")
+                            except Error as exc:
+                                raise AgentBrowserException(
+                                    "Direct navigation to the link failed."
+                                ) from exc
+                            return f"Followed link directly to {destination}"
+
                 return "Clicked element. Verify the result."
 
         raise ValueError(f"Unsupported action: {action.verb}")

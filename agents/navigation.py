@@ -116,7 +116,9 @@ def navigate(
         attempted_actions.add((*action_context, choice))
 
     try:
-        outcome = browser.act(action)
+        outcome = browser.act(
+            action, follow_unchanged_link=candidate.description.startswith('Click link "')
+        )
     except AgentBrowserException as exc:
         outcome = str(exc)
         if exc.__cause__ is not None:
