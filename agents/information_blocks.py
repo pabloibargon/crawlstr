@@ -24,12 +24,20 @@ def find_information_blocks(
                 return ':scope' + indices.map(i => ` > :nth-child(${i})`).join('');
             }
 
+            const chrome = 'nav, header, footer, [role="navigation"], ' +
+                '[role="menu"], [role="menubar"], [role="banner"], [role="contentinfo"]';
+            const main = Array.from(root.querySelectorAll('main, [role="main"]'))
+                .find(element => element.getClientRects().length > 0 &&
+                    getComputedStyle(element).visibility === 'visible' &&
+                    !element.closest('[aria-hidden="true"]'));
+            const scope = main ?? root;
             const groups = [];
-            for (const parent of [root, ...root.querySelectorAll('*')]) {
-                if (parent.children.length < 2) continue;
+            for (const parent of [scope, ...scope.querySelectorAll('*')]) {
+                if (parent.children.length < 2 || parent.closest(chrome)) continue;
 
                 const siblings = new Map();
                 for (const child of parent.children) {
+                    if (child.matches(chrome)) continue;
                     const signature = JSON.stringify([
                         child.localName,
                         child.getAttribute('role'),
