@@ -3,6 +3,7 @@ import logging
 from playwright.sync_api import TimeoutError
 
 from browser import AgentBrowser
+from config import AgentSettings
 from decision import DecisionClient
 
 from .actions import ActionHistory
@@ -17,19 +18,14 @@ logger = logging.getLogger(__name__)
 def find_or_navigate(
     client: DecisionClient,
     browser: AgentBrowser,
-    description: str,
-    *,
-    search_queries: list[str],
-    max_steps: int,
-    max_agent_steps: int,
-    max_pagination_pages: int = 20,
-    record_definition: str | None = None,
-    record_exclusions: list[str] | None = None,
+    settings: AgentSettings,
 ) -> list[str]:
+    description = settings.description
+    max_steps = settings.max_navigation_steps
     page = browser.page
     browser.view.reset()
     history = ActionHistory()
-    cookies = CookieConsent(client, browser, max_agent_steps)
+    cookies = CookieConsent(client, browser, settings.max_agent_steps)
     trail = NavigationTrail()
     document = browser.document
     last_checked_dom = None
@@ -79,16 +75,16 @@ def find_or_navigate(
                 browser,
                 client,
                 description,
-                record_definition=record_definition,
-                record_exclusions=record_exclusions,
+                record_definition=settings.record_definition,
+                record_exclusions=settings.record_exclusions,
             )
             if discovery is not None:
-                if discovery.collection is None or max_pagination_pages <= 1:
+                if discovery.collection is None or settings.max_pagination_pages <= 1:
                     return list(discovery.page.blocks)
                 pagination = PaginationAgent(
-                    client, browser, description, discovery.collection, cookies, max_agent_steps,
+                    client, browser, description, discovery.collection, cookies, settings.max_agent_steps,
                 )
-                return pagination.collect(discovery.page, max_pagination_pages)
+                return pagination.collect(discovery.page, settings.max_pagination_pages)
 
         if stopped or step == max_steps:
             break
@@ -103,7 +99,7 @@ def find_or_navigate(
             description,
             history,
             trail,
-            search_queries=search_queries,
+            search_queries=settings.search_queries,
             previous_url=previous_url,
         )
         if action is None or action.verb == "back":
