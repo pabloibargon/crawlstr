@@ -1,14 +1,35 @@
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import yaml
-from playwright.sync_api import TimeoutError
+from playwright.sync_api import Page, TimeoutError
 
 from agents.cookies import accept_cookies
 from agents.information_blocks import find_information_blocks
 from agents.navigation import navigate
 from browser import AgentBrowser, FinishStatus
 from decision import DecisionClient
+
+DOM_STATE = "() => [location.href, document.body?.innerHTML ?? '']"
+DOM_CHANGED = """([url, html]) => location.href !== url ||
+    (document.body?.innerHTML ?? '') !== html"""
+
+
+def wait_for_stable_dom(page: Page, dom: list[str]) -> list[str]:
+    deadline = monotonic() + 5
+    while (remaining := deadline - monotonic()) > 0:
+        try:
+            page.wait_for_function(
+                DOM_CHANGED,
+                arg=dom,
+                polling=200,
+                timeout=min(1000, remaining * 1000),
+            )
+        except TimeoutError:
+            return dom
+        dom = page.evaluate(DOM_STATE)
+    return dom
 
 
 def find_or_navigate(
@@ -25,10 +46,13 @@ def find_or_navigate(
     stopped = False
 
     for step in range(max_steps + 1):
-        dom = page.evaluate("() => [location.href, document.body?.innerHTML ?? '']")
+        dom = page.evaluate(DOM_STATE)
         if dom != last_checked_dom:
+            dom = wait_for_stable_dom(page, dom)
+        if dom != last_checked_dom:
+            if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
+                browser.reset()
             last_checked_dom = dom
-            browser.reset()
             blocks = find_information_blocks(page, client, description)
             if blocks:
                 return blocks
@@ -43,9 +67,9 @@ def find_or_navigate(
         elif action.verb == "click":
             try:
                 page.wait_for_function(
-                    """([url, html]) => location.href !== url ||
-                        (document.body?.innerHTML ?? '') !== html""",
+                    DOM_CHANGED,
                     arg=dom,
+                    polling=200,
                     timeout=3000,
                 )
             except TimeoutError:
