@@ -5,6 +5,10 @@ MAX_GROUPS = 12
 MAX_EXAMPLE_LENGTH = 750
 
 
+def normalize_example(text: str) -> str:
+    return " ".join(text.split())[:MAX_EXAMPLE_LENGTH]
+
+
 def find_information_blocks(
     browser: AgentBrowser,
     client: DecisionClient,
@@ -33,7 +37,7 @@ def find_information_blocks(
 
     for index, selectors in enumerate(groups, start=1):
         examples = [
-            body.locator(selector).aria_snapshot().strip()[:MAX_EXAMPLE_LENGTH]
+            normalize_example(body.locator(selector).inner_text())
             for selector in (selectors[0], selectors[-1])
         ]
         if not all(examples):
@@ -76,7 +80,7 @@ def find_information_blocks(
         selected = candidates[choice]
         sample_indices = sorted({0, len(selected) // 2, len(selected) - 1})
         examples = [
-            body.locator(selected[index]).aria_snapshot().strip()[:MAX_EXAMPLE_LENGTH]
+            normalize_example(body.locator(selected[index]).inner_text())
             for index in sample_indices
         ]
         print(f"\n--- Validating information group: {choice} ---")
