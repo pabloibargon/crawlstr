@@ -9,6 +9,7 @@ def navigate(
     browser: AgentBrowser,
     description: str,
     history: list[dict[str, str]],
+    attempted_clicks: set[tuple[str, str]],
 ) -> Action | FinishStatus:
     try:
         browser.update_view()
@@ -28,7 +29,17 @@ def navigate(
         "recent_actions": history[-6:],
     }
 
-    candidates = browser.candidates()
+    candidates = {
+        key: candidate
+        for key, candidate in browser.candidates().items()
+        if not key.startswith("click_") or (
+            candidate.description.startswith((
+                'Click button "', 'Click link "', 'Click menuitem "',
+                'Click tab "', 'Click treeitem "',
+            ))
+            and (browser.view, key) not in attempted_clicks
+        )
+    }
     candidates["stop"] = Candidate(
         action=FinishStatus(status="not found"),
         description=(
@@ -58,6 +69,9 @@ def navigate(
 
     if isinstance(action, FinishStatus):
         return action
+
+    if action.verb == "click":
+        attempted_clicks.add((browser.view, choice))
 
     try:
         outcome = browser.act(action)
