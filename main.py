@@ -42,7 +42,7 @@ def find_or_navigate(
     page = browser.page
     browser.reset()
     history = []
-    attempted_clicks: set[tuple[str, str]] = set()
+    attempted_actions: set[tuple[str, str]] = set()
     last_checked_dom = None
     stopped = False
 
@@ -54,7 +54,7 @@ def find_or_navigate(
             if last_checked_dom is not None and dom[0] != last_checked_dom[0]:
                 browser.reset()
             last_checked_dom = dom
-            attempted_clicks.clear()
+            attempted_actions.clear()
             blocks = find_information_blocks(page, client, description)
             if blocks:
                 return blocks
@@ -63,7 +63,7 @@ def find_or_navigate(
             break
 
         print(f"\n--- Navigation step {step + 1}/{max_steps} ---")
-        action = navigate(client, browser, description, history, attempted_clicks)
+        action = navigate(client, browser, description, history, attempted_actions)
         if isinstance(action, FinishStatus):
             stopped = True
         elif action.verb in {"click", "search"}:
