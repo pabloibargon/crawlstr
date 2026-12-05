@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head><title>Reference fixture</title></head>
+  <body>
+    <button id="first">Open</button>
+    <button id="second">Open</button>
+    <a id="details" href="#details">Details</a>
+    <button disabled>Unavailable</button>
+    <template id="collection">
+      <main aria-label="Grant listing">
+        <article class="card record" data-record="a"><h2>Grant A</h2></article>
+        <article class="card" data-record="promo"><h2>Announcement</h2></article>
+        <article class="card record" data-record="b"><h2>Grant B</h2></article>
+        <article class="card record" data-record="hidden" hidden><h2>Hidden grant</h2></article>
+      </main>
+      <aside><article class="card record"><h2>Related grant</h2></article></aside>
+    </template>
+    <template id="collection-next">
+      <main aria-label="Grant listing">
+        <article class="card" data-record="promo"><h2>Announcement</h2></article>
+        <article class="card record"><h2>Grant C</h2></article>
+        <article class="card record"><h2>Grant D</h2></article>
+        <article class="card record"><h2>Grant E</h2></article>
+      </main>
+    </template>
+  </body>
+</html>

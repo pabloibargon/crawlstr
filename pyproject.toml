@@ -1,5 +1,5 @@
 [project]
-name = "llm-browser-template"
+name = "crawlstr"
 version = "0.1.0"
 description = "Model-driven browser discovery and compiled collection scraping"
 readme = "README.md"
@@ -12,3 +12,11 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

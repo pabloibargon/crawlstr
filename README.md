@@ -1,9 +1,8 @@
 # Browser agent
 
 A synchronous Python browser agent that discovers collections of records using a
-local decision model, then compiles successful cookie, collection and pagination
-actions into reusable Playwright locators. It learns from the rendered DOM and
-accessibility tree rather than maintaining a site-specific scraper catalog.
+local decision model and Playwright accessibility snapshots. The package also
+provides collection locator compilation and pagination discovery and replay.
 
 ## Setup
 
@@ -15,83 +14,56 @@ endpoint (`POST /v1/systemone`). The Playwright version must support
 ```sh
 uv sync
 uv run playwright install chromium
-uv run python main.py
+PYTHONPATH=src uv run python -m crawlstr
 ```
 
 On Linux, use `uv run playwright install --with-deps chromium` if system browser
-libraries are missing. The program opens headless Chromium and logs the
-collected ARIA snapshots. It does not require a site-specific scraper.
+libraries are missing. The program opens headless Chromium, handles cookie
+consent and logs whether it discovered a group of matching records.
 
 ## Architecture
 
 ```text
-main.py / config.py
-    agents/workflow.py           record discovery and pagination
-        agents/navigation.py     explore until the caller recognizes a page
-            agents/routes.py     route selection, search and attempt tracking
-        agents/cookies.py        session-local consent plans
-        agents/information_blocks.py  group selection and validation
-        agents/pagination.py     next-page exploration and replay
-            agents/page_transition.py  transition validation and rollback
-        agents/actions.py        decisions and history for one browser task
-    browser/session.py           Playwright lifetime and action execution
-        browser/document.py      main-frame HTTP status, recovery and DOM settling
-        browser/view.py          inspection scope and actionable references
-            browser/aria/        snapshots, DOM matching and rendering
-        browser/collection.py    locator compilation and consistent extraction
-        browser/js/              DOM-side algorithms
+src/crawlstr/
+    __main__.py                  cookie consent and record discovery
+    agents/navigation.py         action selection, history and step budget
+    agents/cookies.py            cookie consent
+    agents/records.py            record group selection and validation
+    agents/pagination.py         next-page discovery and replay
+    browser/session.py           Playwright lifetime, throttling and DOM settling
+    browser/aria.py              snapshot parsing and locator resolution
+    browser/render.py            scoped ARIA views
+    browser/collection.py        compilation of ARIA groups into reusable locators
     decision.py                  decision HTTP client and token counts
 ```
 
-`NavigationAgent.find` takes a goal, navigation instructions and a page-check
-function. It calls the check on the starting page and after the DOM changes,
-handles unavailable pages and backtracks when a route is exhausted. The first
-result other than `None` ends the search. The workflow supplies the record
-detector as its check and passes the resulting collection to pagination.
+`NavigationAgent.loop()` checks for a result before selecting an action and
+records each attempted action and its outcome. Record discovery groups sibling
+ARIA items and uses the decision model to validate a sample from the group.
 
-The browser view pairs each rendered ARIA observation with typed actions.
-Navigation, consent and pagination each use an `ActionSession` with their own
-prompt and action history. Consent and pagination keep their own replay rules.
-
-### Runtime lifecycle
-
-1. Open the configured start URL and handle cookie consent. Cache a successful
-   consent sequence for its origin during this browser session.
-2. Discover repeated DOM structures. Compare candidate groups using examples,
-   then validate representative individual members against the record definition.
-   If no group matches, explore navigation or a configured search query.
-3. Compile the selected group into a normalized parent locator and a relative
-   selector. Accept only a selector matching the original members exactly, in
-   order. Fall back to the discovered snapshots if no reusable locator is found.
-4. Discover the next-page control through the ordinary scoped ARIA view. Validate
-   that its action advances the listing before saving it for reuse.
-5. Replay the learned control and read the same compiled collection on subsequent
-   pages. Check stable identities, deduplicate records and recover or stop on
-   unsuccessful transitions. Rediscover controls when a learned target fails.
-
-Plans are intentionally session-local. Compilation does not persist selectors
-across runs. Semantic validation of a sample establishes the collection type;
-it does not guarantee that every extracted record meets every exclusion.
+Collection compilation takes the original ARIA snapshot and the selected items.
+It accepts a locator only when it matches the original members in order.
+`PaginationAgent` takes the compiled collection locator and can return a
+workflow that replays the learned next-page action in the same browser session.
+The CLI currently stops after record discovery.
 
 ## Configuration
 
-Edit `config.yml` next to `main.py`. Defaults live in `config.py`.
+Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 
 | Setting | Purpose |
 | --- | --- |
 | `llm.base_url`, `llm.model` | Decision server URL and model name |
 | `llm.timeout` | HTTP request timeout in seconds |
-| `llm.history_token_budget` | Token budget for recent browser actions (0 disables history) |
 | `agent.start_url` | Starting website |
-| `agent.information_description` | Target information type |
+| `agent.description` | Target information type |
 | `agent.record_definition`, `agent.record_exclusions` | Semantic acceptance criteria |
 | `agent.search_queries` | Queries the navigation agent may submit |
 | `agent.max_steps` | Step budget for a cookie or next-page discovery |
 | `agent.max_navigation_steps` | Navigation step budget before finding a listing |
-| `agent.max_pagination_pages` | Maximum pages, including the initial page |
-| `agent.action_interval_seconds` | Minimum interval between browser interactions |
-| `agent.max_retry_after_seconds` | Upper bound for retrying a rate-limited document |
-| `logging.level` | Application logging level. DEBUG includes rendered ARIA views and decision payload size estimates |
+| `browser.action_interval_seconds` | Minimum interval between browser interactions |
+| `browser.global_timeout` | Browser timeout in milliseconds |
+| `logging.level` | Application logging level |
 
 ## Maintenance boundaries
 

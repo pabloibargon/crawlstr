@@ -1,0 +1,109 @@
+import json
+import logging
+from collections.abc import Generator
+from contextlib import contextmanager
+
+import httpx
+
+from .config import ModelConfig
+
+logger = logging.getLogger(__name__)
+MAX_DECISION_CANDIDATES = 255
+
+
+class DecisionClient:
+    def __init__(self, http: httpx.Client, settings: ModelConfig):
+        self._http = http
+        self.model = settings.model
+        self.history_token_budget = settings.history_token_budget
+        self._tokenizer_available = True
+
+    @classmethod
+    @contextmanager
+    def open(cls, settings: ModelConfig) -> Generator["DecisionClient", None, None]:
+        with httpx.Client(base_url=settings.base_url, timeout=settings.timeout) as http:
+            yield cls(http, settings)
+
+    def count_tokens(self, content: str) -> int:
+        if self._tokenizer_available:
+            try:
+                response = self._http.post(
+                    self._http.base_url.join("../tokenize"),
+                    json={
+                        "model": self.model,
+                        "content": content,
+                        "add_special": False,
+                        "parse_special": False,
+                    },
+                )
+                response.raise_for_status()
+                tokens = response.json()["tokens"]
+                if not isinstance(tokens, list):
+                    raise ValueError("Invalid tokenizer response")
+                return len(tokens)
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                self._tokenizer_available = False
+                logger.warning(
+                    "Tokenizer unavailable; using conservative UTF-8 byte counts: %s",
+                    exc,
+                )
+
+        return len(content.encode("utf-8"))
+
+    def decide(
+        self,
+        state: dict,
+        criteria: dict[str, str],
+        *,
+        instructions: str,
+    ) -> str:
+        if len(criteria) > MAX_DECISION_CANDIDATES:
+            logger.error(
+                "Decision has %d candidates; maximum is %d",
+                len(criteria), MAX_DECISION_CANDIDATES,
+            )
+            raise ValueError("Too many candidates. Reduce the decision options.")
+
+        payload = {
+            "model": self.model,
+            "state": state,
+            "questions": {
+                "decision": {
+                    "type": "choice",
+                    "instructions": instructions,
+                    "criteria": criteria,
+                }
+            },
+        }
+
+        if logger.isEnabledFor(logging.DEBUG):
+            estimated_tokens = self.count_tokens(json.dumps(payload, ensure_ascii=False))
+            logger.debug(
+                "Decision request: %d candidates | estimated payload tokens: %d%s",
+                len(criteria),
+                estimated_tokens,
+                "" if self._tokenizer_available else " (UTF-8 byte estimate)",
+            )
+        response = self._http.post("systemone", json=payload)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError:
+            logger.error(
+                "Decision request failed: HTTP %d | response: %s",
+                response.status_code,
+                response.text,
+            )
+            raise
+
+        answer = response.json()["answers"]["decision"]
+        choice = answer["choice"]
+        probability = answer["probabilities"][choice]
+
+        logger.info(
+            "Decision: %s | probability: %.2f%% | confidence: %.2f%%",
+            choice,
+            probability * 100,
+            answer["confidence"] * 100,
+        )
+
+        return choice
