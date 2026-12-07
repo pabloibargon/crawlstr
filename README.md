@@ -19,7 +19,8 @@ PYTHONPATH=src uv run python -m crawlstr
 
 On Linux, use `uv run playwright install --with-deps chromium` if system browser
 libraries are missing. The program opens headless Chromium, handles cookie
-consent and logs whether it discovered a group of matching records.
+consent and writes the extracted records to `results.json` in the current
+directory when the crawl completes. Use `--output PATH` to write to another file.
 
 ## Architecture
 
@@ -45,7 +46,6 @@ Collection compilation takes the original ARIA snapshot and the selected items.
 It accepts a locator only when it matches the original members in order.
 `PaginationAgent` takes the compiled collection locator and can return a
 workflow that replays the learned next-page action in the same browser session.
-The CLI currently stops after record discovery.
 
 ## Configuration
 
