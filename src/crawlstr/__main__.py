@@ -17,7 +17,7 @@ from .browser.record_groups import record_groups
 from .config import Config
 from .decision import DecisionClient
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__ if __name__ != "__main__" else "crawlstr.__main__")
 
 
 def _emit_records(records: Iterable[list[AriaItem]], seen: set[str]) -> None:
@@ -85,9 +85,20 @@ def _extract(browser: AgentBrowser, client: DecisionClient) -> None:
 
 def main() -> None:
     config = Config.load(Path(__file__).with_name("config.yml"))
-    logging.basicConfig(
-        level=config.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    package_logger = logging.getLogger("crawlstr")
+    package_logger.setLevel(config.log_level)
+    handler = next(
+        (handler for handler in package_logger.handlers if handler.name == "crawlstr"),
+        None,
     )
+    if handler is None:
+        handler = logging.StreamHandler()
+        handler.set_name("crawlstr")
+        package_logger.addHandler(handler)
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
+    package_logger.propagate = False
     with (
         DecisionClient.open(config.model) as client,
         AgentBrowser.open(config) as browser,
