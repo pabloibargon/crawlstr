@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Generic, TypeVar
 
 from ..browser import Action, AgentBrowser
+from ..browser.actions import InspectAction
 from ..browser.actions.action import ActionException, TransitiveAction
 from ..browser.render import RenderedView
 from ..decision import DecisionClient
@@ -119,6 +120,7 @@ class NavigationAgent(ABC, Generic[ReturnType]):
 
     def build_actions(self, view: RenderedView) -> dict[str, Action]:
         result = {}
+        roots = self.browser.aria_snapshot.items
         for action in sorted(
             self.available_actions, key=lambda action: action.__name__
         ):
@@ -129,6 +131,12 @@ class NavigationAgent(ABC, Generic[ReturnType]):
                 if (
                     isinstance(candidate, TransitiveAction)
                     and candidate.reference not in view.references
+                ):
+                    continue
+                if (
+                    isinstance(candidate, InspectAction)
+                    and len(roots) == 1
+                    and candidate.aria_item is roots[0]
                 ):
                     continue
                 key, _ = candidate.describe()
