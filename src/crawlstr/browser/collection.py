@@ -6,8 +6,23 @@ from playwright.sync_api import Error, Locator
 from .aria import AriaItem, AriaSnapshot
 
 _CANDIDATE_SELECTORS = """(first, members) => {
-    const parent = first.parentElement;
-    if (!parent || members.some(member => member.parentElement !== parent)) return [];
+    // The accessibility tree can omit the DOM wrappers around each record.
+    let parent = first.parentElement;
+    while (parent && !members.every(member => member !== parent && parent.contains(member))) {
+        parent = parent.parentElement;
+    }
+    if (!parent) return null;
+
+    const depths = members.map(() => 0);
+    members = members.map((member, index) => {
+        while (member.parentElement !== parent) {
+            member = member.parentElement;
+            depths[index]++;
+        }
+        return member;
+    });
+    if (new Set(members).size !== members.length) return null;
+    first = members[0];
 
     const tag = members.every(member => member.localName === first.localName)
         ? CSS.escape(first.localName) : "*";
@@ -19,8 +34,9 @@ _CANDIDATE_SELECTORS = """(first, members) => {
     const childTags = [...first.children].map(child => CSS.escape(child.localName));
     const shape = childTags.map((name, i) => `:has(> ${name}:nth-child(${i + 1}))`).join("")
         + `:not(:has(> :nth-child(${childTags.length + 1})))`;
-    return [...new Set([tag, typed, ...classes.map(name => tag + name),
+    const selectors = [...new Set([tag, typed, ...classes.map(name => tag + name),
         tag + classes.join(""), typed + shape])].map(selector => ":scope > " + selector);
+    return {selectors, depths};
 }"""
 
 _SAME_MEMBERS = """(matches, members) =>
@@ -41,14 +57,22 @@ def _compile_collection(members: Sequence[Locator]) -> Locator | None:
             stack.callback(element.dispose)
             elements.append(element)
 
-        selectors = elements[0].evaluate(_CANDIDATE_SELECTORS, elements)
-        if not selectors:
+        structure = elements[0].evaluate(_CANDIDATE_SELECTORS, elements)
+        if structure is None:
             return None
-        parent = members[0].locator("xpath=..").normalize()
+
+        roots = list(members)
+        for index, depth in enumerate(structure["depths"]):
+            if depth:
+                roots[index] = roots[index].locator("xpath=" + "/".join([".."] * depth))
+                elements[index] = roots[index].element_handle()
+                stack.callback(elements[index].dispose)
+
+        parent = roots[0].locator("xpath=..").normalize()
         if parent.count() != 1:
             return None
 
-        for selector in selectors:
+        for selector in structure["selectors"]:
             collection = parent.locator(selector).filter(visible=True)
             if collection.evaluate_all(_SAME_MEMBERS, elements):
                 return collection
@@ -79,14 +103,19 @@ def _resolve_items(
         # Keep matching siblings so identical records retain their positions.
         targets = [item for item in siblings if item.key in missing_keys]
         references = AriaSnapshot.resolve_references(
-            scope, targets, max_depth=depth, current_depth=depth,
+            scope,
+            targets,
+            max_depth=depth,
+            current_depth=depth,
         )
         locators.update((id(item), locator) for item, locator in references.values())
     return [locators[id(item)] for item in items if id(item) in locators]
 
 
 def compile_aria_collection(
-    base: Locator, snapshot: AriaSnapshot, group: Sequence[AriaItem],
+    base: Locator,
+    snapshot: AriaSnapshot,
+    group: Sequence[AriaItem],
 ) -> Locator | None:
     """Compile the selected ARIA siblings from a snapshot of base."""
     member_ids = {id(item) for item in group}
