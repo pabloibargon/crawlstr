@@ -30,10 +30,9 @@ class Renderer:
 
     actions: frozenset[type[Action]] = DEFAULT_ACTION_SET
 
-    def render(self, aria_snapshot: AriaSnapshot) -> str :
+    def render(self, aria_snapshot: AriaSnapshot) -> str:
         result = [
-            self._raw(item, aria_snapshot)
-            for item in self._filter(aria_snapshot.items)
+            self._raw(item, aria_snapshot) for item in self._filter(aria_snapshot.items)
         ]
         return yaml.safe_dump(result, sort_keys=False, allow_unicode=True, width=240)
 
@@ -65,10 +64,9 @@ class Renderer:
         return labels
 
     def _filter(self, aria_items: list[AriaItem]) -> list[AriaItem]:
-        return self._limit_items([
-            aria_item for aria_item in aria_items
-            if aria_item.role != "separator"
-            ])
+        return self._limit_items(
+            [aria_item for aria_item in aria_items if aria_item.role != "separator"]
+        )
 
     def _limit_items(self, aria_items: list[AriaItem]) -> list[AriaItem]:
         if len(aria_items) <= self.max_labels_per_level:

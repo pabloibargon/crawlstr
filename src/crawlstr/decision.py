@@ -39,7 +39,7 @@ class DecisionClient:
                 response.raise_for_status()
                 tokens = response.json()["tokens"]
                 if not isinstance(tokens, list):
-                    raise ValueError("Invalid tokenizer response")
+                    raise TypeError("Invalid tokenizer response")
                 return len(tokens)
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                 self._tokenizer_available = False
@@ -60,7 +60,8 @@ class DecisionClient:
         if len(criteria) > MAX_DECISION_CANDIDATES:
             logger.error(
                 "Decision has %d candidates; maximum is %d",
-                len(criteria), MAX_DECISION_CANDIDATES,
+                len(criteria),
+                MAX_DECISION_CANDIDATES,
             )
             raise ValueError("Too many candidates. Reduce the decision options.")
 
@@ -77,7 +78,9 @@ class DecisionClient:
         }
 
         if logger.isEnabledFor(logging.DEBUG):
-            estimated_tokens = self.count_tokens(json.dumps(payload, ensure_ascii=False))
+            estimated_tokens = self.count_tokens(
+                json.dumps(payload, ensure_ascii=False)
+            )
             logger.debug(
                 "Decision request: %d candidates | estimated payload tokens: %d%s",
                 len(criteria),

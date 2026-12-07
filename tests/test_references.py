@@ -14,7 +14,12 @@ def test_references_resolve_in_document_order(snapshot):
     assert [
         (item.role, locator.get_attribute("id"))
         for item, locator in snapshot.references.values()
-    ] == [("button", "first"), ("button", "second"), ("link", "details"), ("button", None)]
+    ] == [
+        ("button", "first"),
+        ("button", "second"),
+        ("link", "details"),
+        ("button", None),
+    ]
 
 
 def test_text_rendering(snapshot: AriaSnapshot):

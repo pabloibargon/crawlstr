@@ -19,7 +19,7 @@ class ActionException(Exception):
 @dataclass
 class Action(ABC):
     changes_page: ClassVar[bool] = False
-    session: "AgentBrowser"
+    session: AgentBrowser
 
     def act(self) -> None:
         """acts on the session"""
@@ -29,7 +29,7 @@ class Action(ABC):
         pass
 
     @classmethod
-    def from_context(cls, session: AgentBrowser, **kwargs) -> list["Action"]:
+    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Action]:
         return [cls(session=session)]
 
 
@@ -45,11 +45,16 @@ class TransitiveAction(Action, ABC):
         return False
 
     @classmethod
-    def from_context(cls, session: AgentBrowser, **kwargs) -> list["Action"]:
+    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Action]:
         result = []
         for reference, (aria_item, locator) in session.aria_snapshot.references.items():
             if cls.is_target_item(aria_item):
                 result.append(
-                    cls(session=session, reference=reference, aria_item=aria_item, locator=locator)
+                    cls(
+                        session=session,
+                        reference=reference,
+                        aria_item=aria_item,
+                        locator=locator,
+                    )
                 )
         return result

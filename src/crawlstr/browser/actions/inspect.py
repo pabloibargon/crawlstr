@@ -34,7 +34,6 @@ INSPECT_ROLES = {
 
 @dataclass
 class InspectAction(TransitiveAction):
-
     def describe(self) -> tuple[str, str]:
         description = f"Inspect {self.aria_item.name}"
         examples = self.session.renderer.examples(self.aria_item)

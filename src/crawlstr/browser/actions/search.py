@@ -42,13 +42,19 @@ class SearchAction(TransitiveAction):
             raise ActionException("The search field could not be used.") from exc
 
     @classmethod
-    def from_context(cls, session: AgentBrowser, **kwargs) -> list["Action"]:
+    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Action]:
         result = []
         for reference, (aria_item, locator) in session.aria_snapshot.references.items():
             if cls.is_target_item(aria_item):
                 result.extend(
-                    cls(session=session, reference=reference, aria_item=aria_item, locator=locator,
-                        query=query, query_index=index)
+                    cls(
+                        session=session,
+                        reference=reference,
+                        aria_item=aria_item,
+                        locator=locator,
+                        query=query,
+                        query_index=index,
+                    )
                     for index, query in enumerate(kwargs["search_queries"], start=1)
                 )
         return result

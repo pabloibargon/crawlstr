@@ -1,10 +1,10 @@
 """Playwright session lifetime"""
 
 import logging
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from time import monotonic
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Page, TimeoutError, sync_playwright
@@ -27,7 +27,9 @@ class AgentBrowser:
         self._origin = urlsplit(page.url)[:2]
         self.navigation_blocked = False
         self._cdp = page.context.new_cdp_session(page)
-        self._main_frame_id = self._cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+        self._main_frame_id = self._cdp.send("Page.getFrameTree")["frameTree"]["frame"][
+            "id"
+        ]
         self._cdp.on("Fetch.requestPaused", self._route_document)
         self._cdp.send("Fetch.enable", {"patterns": [{"resourceType": "Document"}]})
         self.stabilize()
@@ -71,7 +73,9 @@ class AgentBrowser:
         self._interact(lambda: self.page.go_back(wait_until="domcontentloaded"))
 
     def _interact(self, operation: Callable[[], object]) -> None:
-        remaining = self.config.browser.action_interval_seconds - (monotonic() - self._last_interaction)
+        remaining = self.config.browser.action_interval_seconds - (
+            monotonic() - self._last_interaction
+        )
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
         self._last_interaction = monotonic()
@@ -80,12 +84,16 @@ class AgentBrowser:
             operation()
             if not self.navigation_blocked:
                 self.stabilize()
-                self.aria_snapshot = AriaSnapshot.from_locator(self.page.locator("body"))
+                self.aria_snapshot = AriaSnapshot.from_locator(
+                    self.page.locator("body")
+                )
         except Error as exc:
             raise ActionException(str(exc)) from exc
         finally:
             if self.navigation_blocked:
-                raise ActionException("Navigation outside the starting site was blocked.")
+                raise ActionException(
+                    "Navigation outside the starting site was blocked."
+                )
 
     @classmethod
     @contextmanager

@@ -1,5 +1,6 @@
 """This module parses aria_snapshots produced by playwright and
 maps aria items to locators"""
+
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -13,7 +14,7 @@ RawAriaItem: TypeAlias = str | dict[str, list["RawAriaItem"] | str]
 RawAriaSnapshot = list[RawAriaItem]
 ElementReference = NewType("ElementReference", int)
 
-AriaItemKey: TypeAlias = tuple[str, str|None, tuple["AriaItemKey", ...] ]
+AriaItemKey: TypeAlias = tuple[str, str | None, tuple["AriaItemKey", ...]]
 
 REFERENCE_DEPTH = 1
 logger = logging.getLogger(__name__)
@@ -93,7 +94,9 @@ def _reduce(loc: Locator, children: Callable[[Locator], list[Locator]]) -> Locat
     """Find the deepest first descendant with the same snapshot."""
     snapshot = _snapshot(loc)
     while snapshot:
-        child = next((child for child in children(loc) if _snapshot(child) == snapshot), None)
+        child = next(
+            (child for child in children(loc) if _snapshot(child) == snapshot), None
+        )
         if child is None:
             break
         loc = child
@@ -184,7 +187,10 @@ class AriaSnapshot:
                     children=children,
                 )
                 references.update(
-                    {ElementReference(k + next_reference - 1): v for k, v in inner_references.items()}
+                    {
+                        ElementReference(k + next_reference - 1): v
+                        for k, v in inner_references.items()
+                    }
                 )
                 next_reference += len(inner_references)
 

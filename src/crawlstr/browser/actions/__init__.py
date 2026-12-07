@@ -9,10 +9,10 @@ DEFAULT_ACTION_SET: frozenset[type[Action]] = frozenset(
 )
 
 __all__ = [
+    "DEFAULT_ACTION_SET",
     "Action",
     "ClickAction",
     "InspectAction",
     "ResetAction",
     "SearchAction",
-    "DEFAULT_ACTION_SET",
 ]

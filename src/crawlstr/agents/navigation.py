@@ -1,5 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar, Generic, TypeVar
 
@@ -47,7 +48,7 @@ class NavigationAgent(ABC, Generic[ReturnType]):
 
     @property
     @abstractmethod
-    def search_queries(self) -> list[str]:
+    def search_queries(self) -> Sequence[str]:
         """The queries available to search actions."""
 
     @abstractmethod
@@ -87,11 +88,17 @@ class NavigationAgent(ABC, Generic[ReturnType]):
         if view is None:
             view = self.browser.render()
         failed = {
-            attempt.action_key for attempt in self.attempts
+            attempt.action_key
+            for attempt in self.attempts
             if attempt.error is not None
-            and attempt.url == self.browser.page.url and attempt.view == view
+            and attempt.url == self.browser.page.url
+            and attempt.view == view
         }
-        candidates = {key: action for key, action in self.build_actions().items() if key not in failed}
+        candidates = {
+            key: action
+            for key, action in self.build_actions().items()
+            if key not in failed
+        }
         if not candidates:
             return None
         if len(candidates) == 1:
@@ -102,16 +109,16 @@ class NavigationAgent(ABC, Generic[ReturnType]):
                 "url": self.browser.page.url,
                 "page": view,
             },
-            criteria={
-                key: action.describe()[1] for key, action in candidates.items()
-            },
+            criteria={key: action.describe()[1] for key, action in candidates.items()},
             instructions=self.instructions,
         )
         return candidates[choice]
 
     def build_actions(self) -> dict[str, Action]:
         result = {}
-        for action in sorted(self.available_actions, key=lambda action: action.__name__):
+        for action in sorted(
+            self.available_actions, key=lambda action: action.__name__
+        ):
             for candidate in action.from_context(
                 session=self.browser,
                 search_queries=self.search_queries,

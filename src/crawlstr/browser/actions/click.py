@@ -67,9 +67,7 @@ class ClickAction(TransitiveAction):
 
         if destination is not None and not self.session.navigation_blocked:
             try:
-                page.wait_for_function(
-                    load("dom_changed"), arg=before, polling=200
-                )
+                page.wait_for_function(load("dom_changed"), arg=before, polling=200)
             except TimeoutError:
                 if (
                     not self.session.navigation_blocked

@@ -31,7 +31,9 @@ def test_collection_requires_exact_membership_and_order(references_page):
     body = page.locator("body")
     snapshot = AriaSnapshot.read(body)
     a, promo, b = next(item.children for item in snapshot.items if item.role == "main")
-    related, = next(item.children for item in snapshot.items if item.role == "complementary")
+    (related,) = next(
+        item.children for item in snapshot.items if item.role == "complementary"
+    )
 
     assert compile_aria_collection(body, snapshot, [b, a]) is None
     assert compile_aria_collection(body, snapshot, [a, promo]) is None
