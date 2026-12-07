@@ -8,7 +8,8 @@ llm:
   history_token_budget: 512
 
 agent:
-  start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
+  #start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
+  start_url: https://www.ukri.org/
   max_steps: 20
   description: funding opportunities
   record_definition: >
