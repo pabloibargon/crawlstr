@@ -1,5 +1,6 @@
 """Discover and replay a single advance of an already compiled listing."""
 
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -12,6 +13,8 @@ from ..browser.aria import AriaItem
 from ..browser.collection import iter_record_rows
 from ..browser.render import RenderedView
 from .navigation import NavigationAgent
+
+logger = logging.getLogger(__name__)
 
 
 def _records(collection: Locator) -> list[AriaItem]:
@@ -31,6 +34,7 @@ class CompiledPagination:
         for page_number in range(first_page, max_pages + 1):
             yield page_number, iter_record_rows(self.collection)
             if page_number == max_pages or not self.replay():
+                logger.info("Pagination stopped after page %d", page_number)
                 break
 
     def replay(self) -> bool:
@@ -48,6 +52,7 @@ class CompiledPagination:
                 or not self.action.locator.is_enabled()
             ):
                 # produces no records or the locator isnt usable
+                logger.debug("No records or usable pagination control at %s", url)
                 return False
             session.capture_snapshots = False
             session.act(self.action)
@@ -58,8 +63,10 @@ class CompiledPagination:
                 return True
             if page.url != url:
                 session.go_back()
+            logger.debug("Pagination did not reach new records at %s", url)
             return False
         except (Error, ActionException):
+            logger.debug("Pagination replay failed", exc_info=True)
             return False
 
 

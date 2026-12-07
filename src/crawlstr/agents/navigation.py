@@ -58,10 +58,12 @@ class NavigationAgent(ABC, Generic[ReturnType]):
         """Return a truthy result when the navigation goal has been reached."""
 
     def loop(self) -> ReturnType:
+        logger.info("%s loop started", type(self).__name__)
         for step in range(self.max_steps):
             logger.debug("Step %d: checking completion", step + 1)
             result = self.finish()
             if result:
+                logger.info("%s loop finished", type(self).__name__)
                 return result
             url = self.browser.page.url
             view = self.browser.render()
@@ -69,6 +71,9 @@ class NavigationAgent(ABC, Generic[ReturnType]):
             action = self.next_action(view)
             logger.debug("Action selected")
             if action is None:
+                logger.info(
+                    "%s loop stopped with no available action", type(self).__name__
+                )
                 return result
             error = None
             logger.debug("Executing %s", action.describe())
@@ -83,7 +88,9 @@ class NavigationAgent(ABC, Generic[ReturnType]):
             )
         result = self.finish()
         if result:
+            logger.info("%s loop finished", type(self).__name__)
             return result
+        logger.info("%s loop exhausted its step budget", type(self).__name__)
         raise NavigationBudgetExhausted(
             f"{type(self).__name__} exhausted its {self.max_steps}-step navigation budget"
         )

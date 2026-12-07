@@ -170,6 +170,7 @@ class WorkflowStore:
             json.dumps(asdict(workflow), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+        logger.info("Saved workflow for %s to %s", config.start_url, path)
 
 
 def _extract(
@@ -207,8 +208,8 @@ def _extract(
         settings.start_url, cookies.attempts, discovery.attempts, collection, pagination
     )
     store.save_workflow(settings, workflow)
-    logger.info("Saved workflow for %s", settings.start_url)
     if pagination is not None and pagination.action is not None:
+        logger.info("Discovered pagination action %s", pagination.action.describe()[1])
         # Discovery already opened page two.
         for page_number, rows in pagination.iter_pages(
             2, settings.max_pagination_pages
@@ -219,14 +220,17 @@ def _extract(
 def _replay(config: Config, store: WorkflowStore, emit_page: EmitPage) -> bool:
     workflow = store.load_workflow(config.agent)
     if workflow is None or workflow.pagination is None:
+        logger.info("No reusable workflow for %s", config.agent.start_url)
         return False
 
+    logger.info("Replaying the saved workflow for %s", config.agent.start_url)
     with AgentBrowser.open(config, capture_snapshots=False) as browser:
         pagination = workflow.prepare(browser)
         for page_number, rows in pagination.iter_pages(
             1, config.agent.max_pagination_pages
         ):
             emit_page(page_number, rows)
+    logger.info("Finished replaying the saved workflow for %s", config.agent.start_url)
     return True
 
 
@@ -235,12 +239,12 @@ def run_crawl(config: Config, emit_page: EmitPage) -> None:
     store = WorkflowStore()
     if _replay(config, store, emit_page):
         return
+    logger.info("Starting workflow discovery for %s", config.agent.start_url)
     with (
         DecisionClient.open(config.model) as client,
         AgentBrowser.open(config) as browser,
     ):
         cookies = CookieAgent(browser, client, config.agent.max_steps)
         finished = cookies.loop()
-        logger.info("Cookie agent finished: %s", finished)
         if finished:
             _extract(browser, client, cookies, store, emit_page)

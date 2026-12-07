@@ -45,7 +45,7 @@ def main() -> None:
     def emit_page(page_number: int, rows: Iterable[list[AriaItem]]) -> None:
         page_rows = list(rows)
         results.extend(page_rows)
-        logger.info("Extracted %d records through page %d", len(page_rows), page_number)
+        logger.info("Extracted %d records from page %d", len(page_rows), page_number)
 
     run_crawl(config, emit_page)
     args.output.write_text(
@@ -57,6 +57,7 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
+    logger.info("Wrote results to %s", args.output)
 
 
 if __name__ == "__main__":
