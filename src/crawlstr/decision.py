@@ -2,6 +2,7 @@ import json
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
+from functools import lru_cache
 
 import httpx
 
@@ -17,6 +18,7 @@ class DecisionClient:
         self.model = settings.model
         self.history_token_budget = settings.history_token_budget
         self._tokenizer_available = True
+        self._cached_decision = lru_cache(maxsize=256)(self._request_decision)
 
     @classmethod
     @contextmanager
@@ -77,13 +79,15 @@ class DecisionClient:
             },
         }
 
+        return self._cached_decision(json.dumps(payload, ensure_ascii=False))
+
+    def _request_decision(self, serialized_payload: str) -> str:
+        payload = json.loads(serialized_payload)
         if logger.isEnabledFor(logging.DEBUG):
-            estimated_tokens = self.count_tokens(
-                json.dumps(payload, ensure_ascii=False)
-            )
+            estimated_tokens = self.count_tokens(serialized_payload)
             logger.debug(
                 "Decision request: %d candidates | estimated payload tokens: %d%s",
-                len(criteria),
+                len(payload["questions"]["decision"]["criteria"]),
                 estimated_tokens,
                 "" if self._tokenizer_available else " (UTF-8 byte estimate)",
             )
