@@ -1,5 +1,6 @@
 """Discover and replay a single advance of an already compiled listing."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
@@ -7,17 +8,14 @@ from playwright.sync_api import Error, Locator
 
 from ..browser.actions import Action, ClickAction, InspectAction, ResetAction
 from ..browser.actions.action import ActionException
-from ..browser.aria import AriaItem, AriaSnapshot
+from ..browser.aria import AriaItem
+from ..browser.collection import iter_record_rows
 from ..browser.render import RenderedView
 from .navigation import NavigationAgent
 
 
 def _records(collection: Locator) -> list[AriaItem]:
-    return [
-        item
-        for locator in collection.all()
-        for item in AriaSnapshot.read(locator).items
-    ]
+    return [item for row in iter_record_rows(collection) for item in row]
 
 
 @dataclass(frozen=True)
@@ -25,6 +23,15 @@ class CompiledPagination:
     action: ClickAction | None
     collection: Locator
     changes_path: bool = False
+
+    def iter_pages(
+        self, first_page: int, max_pages: int
+    ) -> Iterator[tuple[int, Iterator[list[AriaItem]]]]:
+        """Yield each page number and rows, which must be consumed before advancing."""
+        for page_number in range(first_page, max_pages + 1):
+            yield page_number, iter_record_rows(self.collection)
+            if page_number == max_pages or not self.replay():
+                break
 
     def replay(self) -> bool:
         """Advance once and verify that the same collection contains new records."""

@@ -1,7 +1,8 @@
 """Capture, serialize, and replay browser workflows."""
 
 import json
-from collections.abc import Sequence
+import logging
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
 from hashlib import sha256
 from pathlib import Path
@@ -9,16 +10,22 @@ from typing import Any
 
 from playwright.sync_api import Error, Locator
 
-from .agents.navigation import NavigationHistoricalStep
-from .agents.pagination import CompiledPagination
+from .agents.cookies import CookieAgent
+from .agents.navigation import NavigationBudgetExhausted, NavigationHistoricalStep
+from .agents.pagination import CompiledPagination, PaginationAgent
+from .agents.records import RecordDiscoveryAgent
 from .browser import AgentBrowser
 from .browser.actions import ClickAction, SearchAction
 from .browser.actions.action import TransitiveAction
 from .browser.aria import AriaItem, ElementReference
-from .config import AgentConfig
+from .browser.collection import iter_record_rows
+from .config import AgentConfig, Config
+from .decision import DecisionClient
 
+logger = logging.getLogger(__name__)
 InteractiveAction = ClickAction | SearchAction
 ACTION_TYPES = {action.__name__: action for action in (ClickAction, SearchAction)}
+EmitPage = Callable[[int, Iterable[list[AriaItem]]], None]
 
 
 class WorkflowError(RuntimeError):
@@ -80,7 +87,6 @@ class Workflow:
     collection_selector: str
     pagination: WorkflowAction | None
     pagination_changes_path: bool = False
-    pagination_learned: bool = True
 
     @classmethod
     def capture(
@@ -100,7 +106,6 @@ class Workflow:
             collection_selector=_selector(collection),
             pagination=WorkflowAction.from_action(next_click) if next_click else None,
             pagination_changes_path=pagination is not None and pagination.changes_path,
-            pagination_learned=pagination is not None,
         )
 
     def prepare(self, browser: AgentBrowser) -> CompiledPagination:
@@ -156,7 +161,6 @@ class WorkflowStore:
                 else None
             ),
             pagination_changes_path=data["pagination_changes_path"],
-            pagination_learned=data.get("pagination_learned", True),
         )
 
     def save_workflow(self, config: AgentConfig, workflow: Workflow) -> None:
@@ -165,3 +169,77 @@ class WorkflowStore:
             json.dumps(asdict(workflow), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+
+def _extract(
+    browser: AgentBrowser,
+    client: DecisionClient,
+    cookies: CookieAgent,
+    store: WorkflowStore,
+    emit_page: EmitPage,
+) -> None:
+    settings = browser.config.agent
+    discovery = RecordDiscoveryAgent(browser, client, settings.max_navigation_steps)
+    records = discovery.loop()
+    if not records:
+        logger.info("No matching records found")
+        return
+
+    collection = discovery.compile_collection(records)
+    if collection is None:
+        logger.warning("Could not compile the discovered collection for replay")
+        emit_page(1, ([record] for record in records))
+        return
+    emit_page(1, iter_record_rows(collection))
+
+    try:
+        pagination = PaginationAgent(
+            browser, client, settings.max_steps, collection
+        ).loop()
+    except NavigationBudgetExhausted as exc:
+        logger.warning("%s", exc)
+        return
+    if pagination is None:
+        return
+
+    workflow = Workflow.capture(
+        settings.start_url, cookies.attempts, discovery.attempts, collection, pagination
+    )
+    store.save_workflow(settings, workflow)
+    logger.info("Saved workflow for %s", settings.start_url)
+    if pagination is not None and pagination.action is not None:
+        # Discovery already opened page two.
+        for page_number, rows in pagination.iter_pages(
+            2, settings.max_pagination_pages
+        ):
+            emit_page(page_number, rows)
+
+
+def _replay(config: Config, store: WorkflowStore, emit_page: EmitPage) -> bool:
+    workflow = store.load_workflow(config.agent)
+    if workflow is None or workflow.pagination is None:
+        return False
+
+    with AgentBrowser.open(config) as browser:
+        pagination = workflow.prepare(browser)
+        for page_number, rows in pagination.iter_pages(
+            1, config.agent.max_pagination_pages
+        ):
+            emit_page(page_number, rows)
+    return True
+
+
+def run_crawl(config: Config, emit_page: EmitPage) -> None:
+    """Replay or discover a workflow. Consume rows during the emit_page call."""
+    store = WorkflowStore()
+    if _replay(config, store, emit_page):
+        return
+    with (
+        DecisionClient.open(config.model) as client,
+        AgentBrowser.open(config) as browser,
+    ):
+        cookies = CookieAgent(browser, client, config.agent.max_steps)
+        finished = cookies.loop()
+        logger.info("Cookie agent finished: %s", finished)
+        if finished:
+            _extract(browser, client, cookies, store, emit_page)

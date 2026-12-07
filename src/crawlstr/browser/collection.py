@@ -1,10 +1,15 @@
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack
 
 from playwright.sync_api import Error, Locator
 
 from .aria import AriaItem, AriaSnapshot
 from .js import load
+
+
+def iter_record_rows(collection: Locator) -> Iterator[list[AriaItem]]:
+    for row in collection.all():
+        yield AriaSnapshot.read(row).items
 
 
 def _compile_collection(members: Sequence[Locator]) -> Locator | None:

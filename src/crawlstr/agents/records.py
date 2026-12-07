@@ -1,7 +1,10 @@
 from random import sample
 
+from playwright.sync_api import Locator
+
 from ..browser.actions import DEFAULT_ACTION_SET
 from ..browser.aria import AriaItem, AriaSnapshot
+from ..browser.collection import compile_aria_collection
 from ..browser.record_groups import record_groups
 from .navigation import NavigationAgent
 
@@ -65,6 +68,16 @@ class RecordDiscoveryAgent(NavigationAgent[list[AriaItem]]):
             if self._accepts_group(state, groups[choice]):
                 return groups[choice]
         return []
+
+    def compile_collection(self, records: list[AriaItem]) -> Locator | None:
+        body = self.browser.page.locator("body")
+        snapshot = AriaSnapshot.read(body)
+        if snapshot.items == self.browser.aria_snapshot.items:
+            snapshot = self.browser.aria_snapshot
+        group = next(
+            (group for group in record_groups(snapshot) if group == records), None
+        )
+        return compile_aria_collection(body, snapshot, group) if group else None
 
     def _example(self, item: AriaItem) -> str:
         view = self.browser.renderer.render(AriaSnapshot([item], {}))
