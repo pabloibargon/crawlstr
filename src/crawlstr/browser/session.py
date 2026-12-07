@@ -13,7 +13,7 @@ from ..config import Config
 from .actions import Action
 from .actions.action import ActionException
 from .aria import AriaSnapshot
-from .js import read
+from .js import load, read
 from .render import RenderedView, Renderer
 
 logger = logging.getLogger(__name__)
@@ -101,6 +101,7 @@ class AgentBrowser:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(service_workers="block")
+            context.add_init_script(script=load("init_script"))
             context.set_default_timeout(config.browser.global_timeout)
             try:
                 page = context.new_page()
