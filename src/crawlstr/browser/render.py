@@ -3,14 +3,27 @@ to be used by a model as well as the corresponding actions"""
 
 from collections import deque
 from dataclasses import dataclass
+from functools import cached_property
 
 import yaml
 
 from .actions import DEFAULT_ACTION_SET, Action
 from .actions.action import TransitiveAction
-from .aria import AriaItem, AriaSnapshot, RawAriaItem
+from .aria import AriaItem, AriaSnapshot, ElementReference, RawAriaItem
 
 RENDER_DEPTH = 2
+
+
+@dataclass(frozen=True)
+class RenderedView:
+    components: list[RawAriaItem]
+    references: frozenset[ElementReference]
+
+    @cached_property
+    def text(self) -> str:
+        return yaml.safe_dump(
+            self.components, sort_keys=False, allow_unicode=True, width=240
+        )
 
 
 class EllipsisAriaItem(AriaItem):
@@ -30,11 +43,14 @@ class Renderer:
 
     actions: frozenset[type[Action]] = DEFAULT_ACTION_SET
 
-    def render(self, aria_snapshot: AriaSnapshot) -> str:
-        result = [
-            self._raw(item, aria_snapshot) for item in self._filter(aria_snapshot.items)
+    def render(self, aria_snapshot: AriaSnapshot) -> RenderedView:
+        # collect visible reference in this set through the recursive _raw calls
+        references: set[ElementReference] = set()
+        components = [
+            self._raw(item, aria_snapshot, references)
+            for item in self._filter(aria_snapshot.items)
         ]
-        return yaml.safe_dump(result, sort_keys=False, allow_unicode=True, width=240)
+        return RenderedView(components, frozenset(references))
 
     def summarize(self, aria_item: AriaItem) -> str:
         labels = self.examples(aria_item)
@@ -86,13 +102,18 @@ class Renderer:
         )
 
     def _raw(
-        self, aria_item: AriaItem, aria_snapshot: AriaSnapshot, depth: int = 0
+        self,
+        aria_item: AriaItem,
+        aria_snapshot: AriaSnapshot,
+        references: set[ElementReference],
+        depth: int = 0,
     ) -> RawAriaItem:
         if aria_item.is_flattenable:
-            return self._raw(aria_item.children[0], aria_snapshot, depth)
+            return self._raw(aria_item.children[0], aria_snapshot, references, depth)
         if (
             (reference := aria_snapshot.get_reference_for_item(aria_item)) is not None
         ) and self._requires_reference(aria_item):
+            references.add(reference)
             name = f"{aria_item.name} [ref={reference}]"
         else:
             name = aria_item.name
@@ -100,7 +121,7 @@ class Renderer:
             if depth < self.max_depth:
                 return {
                     name: [
-                        self._raw(child, aria_snapshot, depth + 1)
+                        self._raw(child, aria_snapshot, references, depth + 1)
                         for child in self._filter(aria_item.children)
                     ]
                 }
@@ -109,7 +130,3 @@ class Renderer:
         if aria_item.value is not None:
             return {name: aria_item.value}
         return name
-
-
-DEFAULT_RENDERER = Renderer()
-render = DEFAULT_RENDERER.render

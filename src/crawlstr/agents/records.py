@@ -67,9 +67,8 @@ class RecordDiscoveryAgent(NavigationAgent[list[AriaItem]]):
         return []
 
     def _example(self, item: AriaItem) -> str:
-        return self.browser.renderer.render(AriaSnapshot([item], {}))[
-            :MAX_EXAMPLE_LENGTH
-        ]
+        view = self.browser.renderer.render(AriaSnapshot([item], {}))
+        return view.text[:MAX_EXAMPLE_LENGTH]
 
     def _accepts_group(self, state: dict, group: list[AriaItem]) -> bool:
         accepts = rejects = 0

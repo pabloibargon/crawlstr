@@ -18,7 +18,7 @@ class CookieAgent(NavigationAgent[bool]):
         choice = self.client.decide(
             state={
                 "url": self.browser.page.url,
-                "page": self.browser.renderer.render(snapshot),
+                "page": self.browser.renderer.render(snapshot).text,
             },
             criteria={
                 "finished": "No active cookie consent banner needs acknowledgement; page content is accessible.",

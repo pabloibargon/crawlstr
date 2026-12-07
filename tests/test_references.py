@@ -1,7 +1,12 @@
+from unittest.mock import Mock
+
 import pytest
 
+from crawlstr.agents.records import RecordDiscoveryAgent
+from crawlstr.browser import AgentBrowser
+from crawlstr.browser.actions import ClickAction
 from crawlstr.browser.aria import AriaSnapshot
-from crawlstr.browser.render import render
+from crawlstr.browser.render import Renderer
 
 
 @pytest.fixture
@@ -23,9 +28,35 @@ def test_references_resolve_in_document_order(snapshot):
 
 
 def test_text_rendering(snapshot: AriaSnapshot):
-    view = render(snapshot)
+    view = Renderer().render(snapshot).text
     assert 'button "Open" [ref=1]' in view
     assert 'button "Open" [ref=2]' in view
     assert 'link "Details" [ref=3]' in view
     assert 'button "Unavailable" [disabled]' in view
     assert "[ref=4]" not in view
+
+
+def test_omitted_links_are_not_offered_as_actions(page, app_config):
+    items = "".join(
+        f'<li><a id="item-{i}" href="#item-{i}">Details</a></li>' for i in range(12)
+    )
+    page.set_content(f"<ul>{items}</ul>")
+    browser = AgentBrowser(page, app_config)
+    agent = RecordDiscoveryAgent(browser, Mock(), max_steps=1)
+    view = browser.render()
+
+    resolved_links = [
+        locator.get_attribute("id")
+        for item, locator in browser.aria_snapshot.references.values()
+        if item.role == "link"
+    ]
+    assert resolved_links == [f"item-{i}" for i in range(12)]
+    assert "[Omitted 2 intermediate items]" in view.text
+
+    actions = agent.build_actions(view)
+    assert [
+        action.locator.get_attribute("id")
+        for action in actions.values()
+        if isinstance(action, ClickAction)
+    ] == resolved_links[:5] + resolved_links[-5:]
+    assert "reset" in actions

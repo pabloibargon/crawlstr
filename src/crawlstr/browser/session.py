@@ -14,7 +14,7 @@ from .actions import Action
 from .actions.action import ActionException
 from .aria import AriaSnapshot
 from .js import read
-from .render import DEFAULT_RENDERER
+from .render import RenderedView, Renderer
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class AgentBrowser:
         self._cdp.on("Fetch.requestPaused", self._route_document)
         self._cdp.send("Fetch.enable", {"patterns": [{"resourceType": "Document"}]})
         self.stabilize()
-        self.renderer = DEFAULT_RENDERER
+        self.renderer = Renderer()
         self.aria_snapshot = AriaSnapshot.from_locator(self.page.locator("body"))
 
     def _route_document(self, event: dict[str, Any]) -> None:
@@ -111,7 +111,7 @@ class AgentBrowser:
                 context.close()
                 browser.close()
 
-    def render(self) -> str:
+    def render(self) -> RenderedView:
         return self.renderer.render(self.aria_snapshot)
 
     def set_available_actions(self, actions: frozenset[type[Action]]) -> None:

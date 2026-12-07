@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Generic, TypeVar
 
 from ..browser import Action, AgentBrowser
-from ..browser.actions.action import ActionException
+from ..browser.actions.action import ActionException, TransitiveAction
+from ..browser.render import RenderedView
 from ..decision import DecisionClient
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,9 @@ class NavigationAgent(ABC, Generic[ReturnType]):
                 error = exc
                 logger.warning("Action failed: %s", exc)
             logger.debug("Action execution finished")
-            self.attempts.append(NavigationHistoricalStep(url, view, action, error))
+            self.attempts.append(
+                NavigationHistoricalStep(url, view.text, action, error)
+            )
         result = self.finish()
         if result:
             return result
@@ -84,7 +87,7 @@ class NavigationAgent(ABC, Generic[ReturnType]):
             f"{type(self).__name__} exhausted its {self.max_steps}-step navigation budget"
         )
 
-    def next_action(self, view: str | None = None) -> Action | None:
+    def next_action(self, view: RenderedView | None = None) -> Action | None:
         if view is None:
             view = self.browser.render()
         failed = {
@@ -92,11 +95,11 @@ class NavigationAgent(ABC, Generic[ReturnType]):
             for attempt in self.attempts
             if attempt.error is not None
             and attempt.url == self.browser.page.url
-            and attempt.view == view
+            and attempt.view == view.text
         }
         candidates = {
             key: action
-            for key, action in self.build_actions().items()
+            for key, action in self.build_actions(view).items()
             if key not in failed
         }
         if not candidates:
@@ -107,14 +110,14 @@ class NavigationAgent(ABC, Generic[ReturnType]):
             state={
                 "goal": self.goal,
                 "url": self.browser.page.url,
-                "page": view,
+                "page": view.text,
             },
             criteria={key: action.describe()[1] for key, action in candidates.items()},
             instructions=self.instructions,
         )
         return candidates[choice]
 
-    def build_actions(self) -> dict[str, Action]:
+    def build_actions(self, view: RenderedView) -> dict[str, Action]:
         result = {}
         for action in sorted(
             self.available_actions, key=lambda action: action.__name__
@@ -123,6 +126,11 @@ class NavigationAgent(ABC, Generic[ReturnType]):
                 session=self.browser,
                 search_queries=self.search_queries,
             ):
+                if (
+                    isinstance(candidate, TransitiveAction)
+                    and candidate.reference not in view.references
+                ):
+                    continue
                 key, _ = candidate.describe()
                 result[key] = candidate
 
