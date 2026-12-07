@@ -22,7 +22,10 @@ class CookieAgent(NavigationAgent[bool]):
             },
             criteria={
                 "finished": "No active cookie consent banner needs acknowledgement; page content is accessible.",
-                "banner": "An active cookie consent banner or dialog still needs acknowledgement.",
+                "banner": (
+                    "Page content is not visible due to an active cookie consent banner or dialog that "
+                    "still needs acknowledgement."
+                ),
             },
             instructions=(
                 "Determine whether an active cookie consent banner needs acknowledgement. "
