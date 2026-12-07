@@ -37,8 +37,9 @@ class CompiledPagination:
         """Advance once and verify that the same collection contains new records."""
         if self.action is None:
             return False
+        session = self.action.session
         try:
-            page = self.action.session.page
+            page = session.page
             url = page.url
             records = _records(self.collection)
             if (
@@ -48,15 +49,15 @@ class CompiledPagination:
             ):
                 # produces no records or the locator isnt usable
                 return False
-            self.action.session.act(self.action)
+            session.capture_snapshots = False
+            session.act(self.action)
             rows = _records(self.collection)
             if any(row not in records for row in rows) and (
-                self.changes_path
-                or urlsplit(url).path == urlsplit(self.action.session.page.url).path
+                self.changes_path or urlsplit(url).path == urlsplit(page.url).path
             ):
                 return True
             if page.url != url:
-                self.action.session.go_back()
+                session.go_back()
             return False
         except (Error, ActionException):
             return False

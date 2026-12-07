@@ -20,9 +20,10 @@ logger = logging.getLogger(__name__)
 
 
 class AgentBrowser:
-    def __init__(self, page: Page, config: Config):
+    def __init__(self, page: Page, config: Config, capture_snapshots: bool = True):
         self.page = page
         self.config = config
+        self.capture_snapshots = capture_snapshots
         self._last_interaction = 0.0
         self._origin = urlsplit(page.url)[:2]
         self.navigation_blocked = False
@@ -34,7 +35,11 @@ class AgentBrowser:
         self._cdp.send("Fetch.enable", {"patterns": [{"resourceType": "Document"}]})
         self.stabilize()
         self.renderer = Renderer()
-        self.aria_snapshot = AriaSnapshot.from_locator(self.page.locator("body"))
+        self.aria_snapshot = (
+            AriaSnapshot.from_locator(self.page.locator("body"))
+            if self.capture_snapshots
+            else AriaSnapshot([], {})
+        )
 
     def _route_document(self, event: dict[str, Any]) -> None:
         request = {"requestId": event["requestId"]}
@@ -84,9 +89,10 @@ class AgentBrowser:
             operation()
             if not self.navigation_blocked:
                 self.stabilize()
-                self.aria_snapshot = AriaSnapshot.from_locator(
-                    self.page.locator("body")
-                )
+                if self.capture_snapshots:
+                    self.aria_snapshot = AriaSnapshot.from_locator(
+                        self.page.locator("body")
+                    )
         except Error as exc:
             raise ActionException(str(exc)) from exc
         finally:
@@ -97,7 +103,9 @@ class AgentBrowser:
 
     @classmethod
     @contextmanager
-    def open(cls, config: Config) -> Generator["AgentBrowser", None, None]:
+    def open(
+        cls, config: Config, capture_snapshots: bool = True
+    ) -> Generator["AgentBrowser", None, None]:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(service_workers="block")
@@ -106,7 +114,7 @@ class AgentBrowser:
             try:
                 page = context.new_page()
                 page.goto(config.agent.start_url, wait_until="domcontentloaded")
-                session = cls(page, config)
+                session = cls(page, config, capture_snapshots=capture_snapshots)
                 yield session
             finally:
                 context.close()

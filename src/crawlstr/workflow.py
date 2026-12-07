@@ -110,6 +110,7 @@ class Workflow:
 
     def prepare(self, browser: AgentBrowser) -> CompiledPagination:
         """Reach the listing in a session open at the saved start URL."""
+        browser.capture_snapshots = False
         for step in (*self.cookies, *self.listing):
             browser.act(step.bind(browser))
         collection = browser.page.locator(self.collection_selector)
@@ -220,7 +221,7 @@ def _replay(config: Config, store: WorkflowStore, emit_page: EmitPage) -> bool:
     if workflow is None or workflow.pagination is None:
         return False
 
-    with AgentBrowser.open(config) as browser:
+    with AgentBrowser.open(config, capture_snapshots=False) as browser:
         pagination = workflow.prepare(browser)
         for page_number, rows in pagination.iter_pages(
             1, config.agent.max_pagination_pages
