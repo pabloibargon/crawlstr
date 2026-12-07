@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head><title>Open grants</title></head>
+  <body>
+    <h1>Open grants</h1>
+    <main aria-label="Grant listings">
+      <article><h2>Forest restoration grant</h2><p>Local conservation groups can apply now for up to $20,000 in funding.</p></article>
+      <article><h2>Wetland restoration grant</h2><p>Watershed organizations can apply now for up to $30,000 in funding.</p></article>
+      <article><h2>Urban tree planting grant</h2><p>Community organizations can apply now for up to $5,000 in funding.</p></article>
+      <article><h2>Wildlife monitoring grant</h2><p>Ecology groups can apply now for up to $10,000 in funding.</p></article>
+      <article><h2>Native seed grant</h2><p>Habitat restoration groups can apply now for up to $8,000 in funding.</p></article>
+    </main>
+    <button>Next page</button>
+    <script>
+      const pages = [
+        ["River cleanup grant", "Pollinator habitat grant"],
+        ["Coastal restoration grant", "Community garden grant"],
+      ];
+      const listing = document.querySelector("main");
+      const next = document.querySelector("button");
+      let page = 0;
+      next.addEventListener("click", () => {
+        listing.replaceChildren(...pages[page].map(title => {
+          const article = document.createElement("article");
+          const heading = document.createElement("h2");
+          const details = document.createElement("p");
+          heading.textContent = title;
+          details.textContent = "Applications are open.";
+          article.append(heading, details);
+          return article;
+        }));
+        next.disabled = ++page === pages.length;
+      });
+    </script>
+  </body>
+</html>

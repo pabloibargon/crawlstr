@@ -1,7 +1,37 @@
+from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from playwright.sync_api import sync_playwright
+
+from crawlstr.config import Config
+from crawlstr.decision import DecisionClient
+
+
+@pytest.fixture(scope="session")
+def app_config() -> Config:
+    return Config.load(Path(__file__).resolve().parents[1] / "src/crawlstr/config.yml")
+
+
+@pytest.fixture(scope="session")
+def decision_client(app_config: Config) -> Iterator[DecisionClient]:
+    with DecisionClient.open(app_config.model) as client:
+        try:
+            client.decide(
+                state={},
+                criteria={"ready": "The server is ready.", "other": "Other."},
+                instructions="Choose ready.",
+            )
+        except httpx.RequestError as exc:
+            pytest.skip(
+                f"Decision server unavailable at {app_config.model.base_url}: {exc}"
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in {404, 405, 502, 503, 504}:
+                pytest.skip(f"SystemOne endpoint unavailable: {exc}")
+            raise
+        yield client
 
 
 @pytest.fixture(scope="session")
