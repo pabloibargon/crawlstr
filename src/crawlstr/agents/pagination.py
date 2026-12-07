@@ -1,7 +1,7 @@
 """Discover and replay a single advance of an already compiled listing."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Locator
@@ -119,9 +119,9 @@ class PaginationAgent(NavigationAgent[CompiledPagination | None]):
                 return None
 
         # Now we have a click action
-        workflow = CompiledPagination(attempt.action, self.collection)
         rows = _records(self.collection)
         navigated = page.url != attempt.url
+        workflow = CompiledPagination(attempt.action, self.collection, navigated)
         if (
             any(row not in self._records_before for row in rows)
             and self.client.decide(
@@ -148,10 +148,25 @@ class PaginationAgent(NavigationAgent[CompiledPagination | None]):
             )
             == "accept"
         ):
-            return replace(workflow, changes_path=navigated)
+            if not navigated:
+                return workflow
+
+            url = page.url
+            capture_snapshots = self.browser.capture_snapshots
+            advanced = workflow.replay()
+            self.browser.capture_snapshots = capture_snapshots
+            if page.url != url:
+                self.browser.go_back()
+            elif advanced:
+                page.reload(wait_until="domcontentloaded")
+                self.browser.stabilize()
+            if advanced and page.url == url and _records(self.collection) == rows:
+                return workflow
 
         # setting the error will invalidate the action for the next turn
-        attempt.error = ActionException("The click did not advance the listing.")
+        attempt.error = ActionException(
+            "The click did not qualify as reusable pagination."
+        )
         if navigated:
             self.browser.go_back()
         return None
