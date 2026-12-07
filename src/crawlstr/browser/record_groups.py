@@ -25,10 +25,10 @@ def record_groups(snapshot: AriaSnapshot, limit: int = 12) -> list[list[AriaItem
             role = item.role
             if role in CHROME_ROLES:
                 continue
-            if role in RECORD_ROLES:
-                siblings[role, tuple(child.role for child in item.children)].append(
-                    item
-                )
+            child_roles = tuple(child.role for child in item.children)
+            # Linked headings can identify records with no wrapper in the ARIA tree.
+            if role in RECORD_ROLES or (role == "heading" and "link" in child_roles):
+                siblings[role, child_roles].append(item)
             visit(item.children)
         groups.extend(group for group in siblings.values() if len(group) > 1)
 
