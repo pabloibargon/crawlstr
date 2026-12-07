@@ -8,6 +8,7 @@ from playwright.sync_api import Error, Locator
 from ..browser.actions import Action, ClickAction, InspectAction, ResetAction
 from ..browser.actions.action import ActionException
 from ..browser.aria import AriaItem, AriaSnapshot
+from ..browser.render import RenderedView
 from .navigation import NavigationAgent
 
 
@@ -75,7 +76,18 @@ class PaginationAgent(NavigationAgent[CompiledPagination | None]):
     search_queries = ()
 
     collection: Locator
+    min_attempts: int = 5
     _records_before: list[AriaItem] = field(default_factory=list, init=False)
+
+    def build_actions(self, view: RenderedView) -> dict[str, Action]:
+        actions = super().build_actions(view)
+        if len(self.attempts) >= self.min_attempts:
+            return actions
+        return {
+            key: action
+            for key, action in actions.items()
+            if not isinstance(action, _NoNextPage)
+        }
 
     def finish(self) -> CompiledPagination | None:
         page = self.browser.page
