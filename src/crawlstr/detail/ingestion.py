@@ -137,4 +137,6 @@ class RecordIngestion:
                 EmbeddedChunk(text, vector, page)
                 for (text, page), vector in zip(parts, vectors, strict=True)
             ]
-        return EmbeddedDocument(digest, reference.url, reference.format, chunks)
+        return EmbeddedDocument(
+            digest, reference.url, reference.format, chunks, reference.label or None
+        )

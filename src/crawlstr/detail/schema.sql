@@ -28,8 +28,11 @@ CREATE TABLE IF NOT EXISTS documents (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     digest text NOT NULL UNIQUE,
     url text NOT NULL,
+    title text,
     format text NOT NULL CHECK (format IN ('pdf', 'docx'))
 );
+
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS title text;
 
 CREATE TABLE IF NOT EXISTS section_document (
     section_id bigint NOT NULL REFERENCES detail_sections(id) ON DELETE CASCADE,

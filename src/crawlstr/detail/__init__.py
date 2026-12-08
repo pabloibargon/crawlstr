@@ -7,6 +7,7 @@ from .extract import (
     detail_url,
     extract_detail,
 )
+from .postgres import PostgresStore
 
 __all__ = [
     "DetailPage",
@@ -14,4 +15,5 @@ __all__ = [
     "DocumentReference",
     "detail_url",
     "extract_detail",
+    "PostgresStore",
 ]

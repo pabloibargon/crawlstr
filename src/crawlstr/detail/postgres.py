@@ -34,6 +34,7 @@ class EmbeddedDocument:
     url: str
     format: str
     chunks: list[EmbeddedChunk]
+    title: str | None = None
 
 
 class PostgresStore:
@@ -103,14 +104,15 @@ class PostgresStore:
     ) -> int:
         inserted = cursor.execute(
             """
-            INSERT INTO documents (digest, url, format) VALUES (%s, %s, %s)
+            INSERT INTO documents (digest, url, format, title) VALUES (%s, %s, %s, %s)
             ON CONFLICT (digest) DO NOTHING RETURNING id
             """,
-            (document.digest, document.url, document.format),
+            (document.digest, document.url, document.format, document.title),
         ).fetchone()
         if inserted is None:
             (document_id,) = cursor.execute(
-                "SELECT id FROM documents WHERE digest = %s", (document.digest,)
+                "UPDATE documents SET title = COALESCE(title, %s) WHERE digest = %s RETURNING id",
+                (document.title, document.digest),
             ).fetchall()[0]
             return document_id
 
