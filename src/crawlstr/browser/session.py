@@ -65,6 +65,7 @@ class AgentBrowser:
             if current != state:
                 state, stable_since = current, monotonic()
             elif monotonic() - stable_since >= 1:
+                self.page.wait_for_timeout(3000)
                 return
         raise TimeoutError("Page did not stabilize within the configured timeout")
 
