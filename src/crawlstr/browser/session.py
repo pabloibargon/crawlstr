@@ -4,8 +4,7 @@ import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from time import monotonic
-from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from playwright.sync_api import Error, Page, TimeoutError, sync_playwright
 
@@ -14,6 +13,7 @@ from .actions import Action
 from .actions.action import ActionException
 from .aria import AriaSnapshot
 from .js import load, read
+from .navigation import PageNavigation
 from .render import RenderedView, Renderer
 from .robots import USER_AGENT, Robots
 
@@ -33,28 +33,13 @@ class AgentBrowser:
         self.config = config
         self.capture_snapshots = capture_snapshots
         self._last_interaction = 0.0
-        self._origin = None if start_url is not None else urlsplit(page.url)[:2]
-        self._robots = (
-            Robots(config.browser.global_timeout / 1000)
-            if start_url is not None
-            else None
-        )
-        self._navigation_block_reason: str | None = None
-        self._cdp = page.context.new_cdp_session(page)
-        self._main_frame_id = self._cdp.send("Page.getFrameTree")["frameTree"]["frame"][
-            "id"
-        ]
-        self._cdp.on("Fetch.requestPaused", self._route_request)
-        self._cdp.send(
-            "Fetch.enable",
-            {} if self._robots else {"patterns": [{"resourceType": "Document"}]},
+        self._robots = Robots(config.browser.global_timeout / 1000)
+        self._navigation = PageNavigation(
+            page, self._robots if start_url is not None else None
         )
         if start_url is not None:
-            try:
-                page.goto(start_url, wait_until="domcontentloaded")
-            finally:
-                self._require_allowed_navigation()
-            self._origin = urlsplit(page.url)[:2]
+            self._navigation.goto(start_url)
+        self._navigation.lock_to_current_origin()
         self.stabilize()
         self.renderer = Renderer()
         self.aria_snapshot = (
@@ -63,52 +48,78 @@ class AgentBrowser:
             else AriaSnapshot([], {})
         )
 
-    def _route_request(self, event: dict[str, Any]) -> None:
-        request = {"requestId": event["requestId"]}
-        url = event["request"]["url"]
-        navigation = (
-            event["resourceType"] == "Document"
-            and event["frameId"] == self._main_frame_id
-        )
-        reason = None
-        if navigation and not self.allows_navigation(url):
-            reason = "Navigation outside the starting site was blocked."
-        elif self._robots is not None:
-            reason = self._robots.denial_reason(url)
-
-        if reason is None:
-            self._cdp.send("Fetch.continueRequest", request)
-        elif navigation:
-            self._navigation_block_reason = reason
-            # A 204 cancels the navigation while keeping the current document.
-            self._cdp.send("Fetch.fulfillRequest", {**request, "responseCode": 204})
-        else:
-            self._cdp.send(
-                "Fetch.failRequest", {**request, "errorReason": "BlockedByClient"}
-            )
-
     def allows_navigation(self, url: str) -> bool:
-        return self._origin is None or urlsplit(url)[:2] == self._origin
+        return self._navigation.allows(url)
 
     @property
     def navigation_blocked(self) -> bool:
-        return self._navigation_block_reason is not None
+        return self._navigation.block_reason is not None
 
-    def _require_allowed_navigation(self) -> None:
-        if self._navigation_block_reason is not None:
-            raise ActionException(self._navigation_block_reason)
+    def fetch_html(self, url: str) -> tuple[str, str] | None:
+        """Return the final URL and HTML from a separate page in this context."""
+        page = self.page.context.new_page()
+        try:
+            response = PageNavigation(page, self._robots).goto(url)
+            if response is None or not response.ok:
+                return None
+            media_type = response.headers.get("content-type", "").partition(";")[0]
+            if media_type.strip().lower() not in {
+                "",
+                "text/html",
+                "application/xhtml+xml",
+            }:
+                return None
+            self.stabilize(page)
+            return page.url, page.content()
+        except (Error, ActionException) as exc:
+            logger.warning("Could not load detail page %s: %s", url, exc)
+            return None
+        finally:
+            page.close()
 
-    def stabilize(self) -> None:
+    def fetch_document(self, url: str) -> bytes | None:
+        """Download a document with the browser's cookies and robots policy."""
+        request = self.page.context.request
+        try:
+            for _ in range(6):
+                if urlsplit(url).scheme not in {"http", "https"}:
+                    return None
+                if reason := self._robots.denial_reason(url):
+                    logger.warning("Skipping document %s: %s", url, reason)
+                    return None
+                response = request.get(
+                    url, max_redirects=0, headers={"User-Agent": USER_AGENT}
+                )
+                try:
+                    if response.ok:
+                        return response.body()
+                    location = response.headers.get("location")
+                    if response.status not in {301, 302, 303, 307, 308} or not location:
+                        logger.warning(
+                            "Could not load document %s: HTTP %s", url, response.status
+                        )
+                        return None
+                    url = urljoin(response.url, location)
+                finally:
+                    response.dispose()
+        except (Error, ValueError) as exc:
+            logger.warning("Could not load document %s: %s", url, exc)
+        else:
+            logger.warning("Too many redirects for document %s", url)
+        return None
+
+    def stabilize(self, page: Page | None = None) -> None:
+        page = page if page is not None else self.page
         deadline = monotonic() + self.config.browser.global_timeout / 1000
-        state = read(self.page, self.page.evaluate, "dom_state")
+        state = read(page, page.evaluate, "dom_state")
         stable_since = monotonic()
         while monotonic() < deadline:
-            self.page.wait_for_timeout(200)
-            current = read(self.page, self.page.evaluate, "dom_state")
+            page.wait_for_timeout(200)
+            current = read(page, page.evaluate, "dom_state")
             if current != state:
                 state, stable_since = current, monotonic()
             elif monotonic() - stable_since >= 1:
-                self.page.wait_for_timeout(3000)
+                page.wait_for_timeout(3000)
                 return
         raise TimeoutError("Page did not stabilize within the configured timeout")
 
@@ -128,7 +139,7 @@ class AgentBrowser:
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
         self._last_interaction = monotonic()
-        self._navigation_block_reason = None
+        self._navigation.block_reason = None
         try:
             operation()
             if not self.navigation_blocked:
@@ -140,7 +151,7 @@ class AgentBrowser:
         except Error as exc:
             raise ActionException(str(exc)) from exc
         finally:
-            self._require_allowed_navigation()
+            self._navigation.require_allowed()
 
     @classmethod
     @contextmanager
