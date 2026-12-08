@@ -32,3 +32,16 @@ browser:
   action_interval_seconds: 3.0
   max_retry_after_seconds: 60.0
   global_timeout: 30000
+
+postgres:
+  dsn: postgresql://postgres@127.0.0.1:5432/grants
+
+embedding:
+  base_url: http://localhost:11434
+  model: embeddinggemma
+  dimensions: 768
+  timeout: 60
+
+chunking:
+  size: 1500
+  overlap: 200

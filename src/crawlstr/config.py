@@ -38,11 +38,33 @@ class BrowserConfig:
 
 
 @dataclass(frozen=True)
+class PostgresConfig:
+    dsn: str = "postgresql://postgres@127.0.0.1:5432/grants"
+
+
+@dataclass(frozen=True)
+class EmbeddingConfig:
+    base_url: str = "http://localhost:11434"
+    model: str = "embeddinggemma"
+    dimensions: int = 768
+    timeout: float = 60.0
+
+
+@dataclass(frozen=True)
+class ChunkingConfig:
+    size: int = 1500
+    overlap: int = 200
+
+
+@dataclass(frozen=True)
 class Config:
     model: ModelConfig
     agent: AgentConfig
     browser: BrowserConfig
     log_level: str
+    postgres: PostgresConfig = field(default_factory=PostgresConfig)
+    embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
+    chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
 
     @classmethod
     def load(cls, path: Path) -> "Config":
@@ -52,4 +74,7 @@ class Config:
             agent=AgentConfig(**config.get("agent", {})),
             browser=BrowserConfig(**config.get("browser", {})),
             log_level=config.get("logging", {}).get("level", "INFO").upper(),
+            postgres=PostgresConfig(**config.get("postgres", {})),
+            embedding=EmbeddingConfig(**config.get("embedding", {})),
+            chunking=ChunkingConfig(**config.get("chunking", {})),
         )

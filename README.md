@@ -6,27 +6,29 @@ provides collection locator compilation and pagination discovery and replay.
 
 ## Setup
 
-Use Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and a running local
-llama.cpp server configured with the `d1-3b` model and its SystemOne decision
-endpoint (`POST /v1/systemone`). The Playwright version must support
-`Locator.normalize()`; use the checked-in lockfile.
+Use Python 3.11 or later, [uv](https://docs.astral.sh/uv/), a local decision
+server configured for the `d1:3b` model and SystemOne endpoint, and an Ollama
+server with `embeddinggemma`. The default database is `grants` in a local
+PostgreSQL 17 server with pgvector available at `127.0.0.1:5432`.
 
 ```sh
 uv sync
 uv run playwright install chromium
+ollama pull embeddinggemma
 PYTHONPATH=src uv run python -m crawlstr
 ```
 
 On Linux, use `uv run playwright install --with-deps chromium` if system browser
-libraries are missing. The program opens headless Chromium, handles cookie
-consent and writes the extracted records to `results.json` in the current
-directory when the crawl completes. Use `--output PATH` to write to another file.
+libraries are missing. The program creates the tables and writes each emitted
+record to PostgreSQL. Set `CRAWLSTR_POSTGRES_DSN` to override the DSN in the
+configuration file. The database role needs permission to create the tables
+and enable the vector extension if it is absent.
 
 ## Architecture
 
 ```text
 src/crawlstr/
-    __main__.py                  cookie consent and record discovery
+    __main__.py                  crawl and database entry point
     agents/navigation.py         action selection, history and step budget
     agents/cookies.py            cookie consent
     agents/records.py            record group selection and validation
@@ -36,6 +38,10 @@ src/crawlstr/
     browser/render.py            scoped ARIA views
     browser/collection.py        compilation of ARIA groups into reusable locators
     decision.py                  decision HTTP client and token counts
+    detail/                      HTML detail sections and document references
+    detail/documents.py          PDF page and DOCX text extraction
+    detail/ingestion.py          summary, detail, and document ingestion
+    detail/postgres.py           record writes and hierarchical reads
 ```
 
 `NavigationAgent.loop()` checks for a result before selecting an action and
@@ -63,7 +69,16 @@ Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 | `agent.max_navigation_steps` | Navigation step budget before finding a listing |
 | `browser.action_interval_seconds` | Minimum interval between browser interactions |
 | `browser.global_timeout` | Browser timeout in milliseconds |
+| `postgres.dsn` | PostgreSQL connection string |
+| `embedding.base_url`, `embedding.model` | Ollama URL and embedding model |
+| `embedding.dimensions` | Embedding width used by pgvector |
+| `chunking.size`, `chunking.overlap` | Chunk length and overlap in characters |
 | `logging.level` | Application logging level |
+
+Each listing summary gets one embedding. Detail sections and document text are
+split into overlapping chunks, with PDF page numbers retained. Documents are
+deduplicated by SHA-256 digest. If you change the embedding model, rebuild the
+embeddings together so stored vectors share the same model and dimensions.
 
 ## Maintenance boundaries
 

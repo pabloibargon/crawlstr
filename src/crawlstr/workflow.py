@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 InteractiveAction = ClickAction | SearchAction
 ACTION_TYPES = {action.__name__: action for action in (ClickAction, SearchAction)}
 EmitPage = Callable[[int, Iterable[list[AriaItem]]], None]
+EmitRecord = Callable[[AgentBrowser, list[AriaItem]], None]
+_EmitBrowserPage = Callable[[AgentBrowser, int, Iterable[list[AriaItem]]], None]
 
 
 class WorkflowError(RuntimeError):
@@ -178,7 +180,7 @@ def _extract(
     client: DecisionClient,
     cookies: CookieAgent,
     store: WorkflowStore,
-    emit_page: EmitPage,
+    emit_page: _EmitBrowserPage,
 ) -> None:
     settings = browser.config.agent
     discovery = RecordDiscoveryAgent(browser, client, settings.max_navigation_steps)
@@ -190,9 +192,9 @@ def _extract(
     collection = discovery.compile_collection(records)
     if collection is None:
         logger.warning("Could not compile the discovered collection for replay")
-        emit_page(1, ([record] for record in records))
+        emit_page(browser, 1, ([record] for record in records))
         return
-    emit_page(1, iter_record_rows(collection))
+    emit_page(browser, 1, iter_record_rows(collection))
 
     try:
         pagination = PaginationAgent(
@@ -214,10 +216,10 @@ def _extract(
         for page_number, rows in pagination.iter_pages(
             2, settings.max_pagination_pages
         ):
-            emit_page(page_number, rows)
+            emit_page(browser, page_number, rows)
 
 
-def _replay(config: Config, store: WorkflowStore, emit_page: EmitPage) -> bool:
+def _replay(config: Config, store: WorkflowStore, emit_page: _EmitBrowserPage) -> bool:
     workflow = store.load_workflow(config.agent)
     if workflow is None or workflow.pagination is None:
         logger.info("No reusable workflow for %s", config.agent.start_url)
@@ -229,15 +231,31 @@ def _replay(config: Config, store: WorkflowStore, emit_page: EmitPage) -> bool:
         for page_number, rows in pagination.iter_pages(
             1, config.agent.max_pagination_pages
         ):
-            emit_page(page_number, rows)
+            emit_page(browser, page_number, rows)
     logger.info("Finished replaying the saved workflow for %s", config.agent.start_url)
     return True
 
 
-def run_crawl(config: Config, emit_page: EmitPage) -> None:
+def run_crawl(
+    config: Config,
+    emit_page: EmitPage | None = None,
+    *,
+    emit_record: EmitRecord | None = None,
+) -> None:
     """Replay or discover a workflow. Consume rows during the emit_page call."""
     store = WorkflowStore()
-    if _replay(config, store, emit_page):
+
+    def emit(
+        browser: AgentBrowser, page_number: int, rows: Iterable[list[AriaItem]]
+    ) -> None:
+        if emit_page is not None:
+            rows = list(rows)
+            emit_page(page_number, rows)
+        if emit_record is not None:
+            for row in rows:
+                emit_record(browser, row)
+
+    if _replay(config, store, emit):
         return
     logger.info("Starting workflow discovery for %s", config.agent.start_url)
     with (
@@ -247,4 +265,4 @@ def run_crawl(config: Config, emit_page: EmitPage) -> None:
         cookies = CookieAgent(browser, client, config.agent.max_steps)
         finished = cookies.loop()
         if finished:
-            _extract(browser, client, cookies, store, emit_page)
+            _extract(browser, client, cookies, store, emit)

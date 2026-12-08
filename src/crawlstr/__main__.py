@@ -1,12 +1,13 @@
-import json
 import logging
 from argparse import ArgumentParser
-from collections.abc import Iterable
-from dataclasses import asdict
+from os import getenv
 from pathlib import Path
 
-from .browser.aria import AriaItem
 from .config import Config
+from .detail.chunking import Chunker
+from .detail.embedding import EmbeddingModel
+from .detail.ingestion import RecordIngestion
+from .detail.postgres import PostgresStore
 from .workflow import run_crawl
 
 logger = logging.getLogger(__name__ if __name__ != "__main__" else "crawlstr.__main__")
@@ -30,34 +31,19 @@ def _configure_logging(level: str) -> None:
 
 
 def main() -> None:
-    parser = ArgumentParser(description="Extract records from the configured site.")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path("results.json"),
-        help="JSON output path (defaults to results.json)",
+    parser = ArgumentParser(
+        description="Crawl the configured site and store records in PostgreSQL."
     )
-    args = parser.parse_args()
+    parser.parse_args()
     config = Config.load(Path(__file__).with_name("config.yml"))
     _configure_logging(config.log_level)
-    results: list[list[AriaItem]] = []
-
-    def emit_page(page_number: int, rows: Iterable[list[AriaItem]]) -> None:
-        page_rows = list(rows)
-        results.extend(page_rows)
-        logger.info("Extracted %d records from page %d", len(page_rows), page_number)
-
-    run_crawl(config, emit_page)
-    args.output.write_text(
-        json.dumps(
-            [[asdict(item) for item in row] for row in results],
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    logger.info("Wrote results to %s", args.output)
+    dsn = getenv("CRAWLSTR_POSTGRES_DSN") or config.postgres.dsn
+    chunker = Chunker(config.chunking)
+    with (
+        PostgresStore.open(dsn, config.embedding.dimensions) as store,
+        EmbeddingModel.open(config.embedding) as model,
+    ):
+        run_crawl(config, emit_record=RecordIngestion(store, chunker, model))
 
 
 if __name__ == "__main__":
