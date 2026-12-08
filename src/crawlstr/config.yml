@@ -9,10 +9,7 @@ llm:
 
 agent:
   #start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
-  #start_url: https://www.ukri.org/
-  #start_url: https://www.subvenciones.gob.es/bdnstrans/GE/es/convocatorias
-  #start_url: https://empresas.jcyl.es/web/es/empresas-castilla-leon.html
-  start_url: https://www.spri.eus/es/financiacion-empresas/
+  start_url: https://www.ukri.org/
   max_steps: 20
   description: funding opportunities
   record_definition: >
