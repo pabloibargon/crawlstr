@@ -95,7 +95,7 @@ class PaginationAgent(NavigationAgent[CompiledPagination | None]):
     search_queries = ()
 
     collection: Locator
-    min_attempts: int = 5
+    min_attempts: int = 10
     _records_before: list[AriaItem] = field(default_factory=list, init=False)
 
     def build_actions(self, view: RenderedView) -> dict[str, Action]:
