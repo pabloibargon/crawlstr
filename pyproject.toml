@@ -7,6 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28.1",
     "playwright>=1.49,<2",
+    "protego>=0.7,<1",
     "pyyaml>=6,<7",
 ]
 

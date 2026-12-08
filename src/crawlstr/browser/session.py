@@ -15,24 +15,46 @@ from .actions.action import ActionException
 from .aria import AriaSnapshot
 from .js import load, read
 from .render import RenderedView, Renderer
+from .robots import USER_AGENT, Robots
 
 logger = logging.getLogger(__name__)
 
 
 class AgentBrowser:
-    def __init__(self, page: Page, config: Config, capture_snapshots: bool = True):
+    def __init__(
+        self,
+        page: Page,
+        config: Config,
+        capture_snapshots: bool = True,
+        *,
+        start_url: str | None = None,
+    ):
         self.page = page
         self.config = config
         self.capture_snapshots = capture_snapshots
         self._last_interaction = 0.0
-        self._origin = urlsplit(page.url)[:2]
-        self.navigation_blocked = False
+        self._origin = None if start_url is not None else urlsplit(page.url)[:2]
+        self._robots = (
+            Robots(config.browser.global_timeout / 1000)
+            if start_url is not None
+            else None
+        )
+        self._navigation_block_reason: str | None = None
         self._cdp = page.context.new_cdp_session(page)
         self._main_frame_id = self._cdp.send("Page.getFrameTree")["frameTree"]["frame"][
             "id"
         ]
-        self._cdp.on("Fetch.requestPaused", self._route_document)
-        self._cdp.send("Fetch.enable", {"patterns": [{"resourceType": "Document"}]})
+        self._cdp.on("Fetch.requestPaused", self._route_request)
+        self._cdp.send(
+            "Fetch.enable",
+            {} if self._robots else {"patterns": [{"resourceType": "Document"}]},
+        )
+        if start_url is not None:
+            try:
+                page.goto(start_url, wait_until="domcontentloaded")
+            finally:
+                self._require_allowed_navigation()
+            self._origin = urlsplit(page.url)[:2]
         self.stabilize()
         self.renderer = Renderer()
         self.aria_snapshot = (
@@ -41,19 +63,40 @@ class AgentBrowser:
             else AriaSnapshot([], {})
         )
 
-    def _route_document(self, event: dict[str, Any]) -> None:
+    def _route_request(self, event: dict[str, Any]) -> None:
         request = {"requestId": event["requestId"]}
-        if event["frameId"] == self._main_frame_id and not self.allows_navigation(
-            event["request"]["url"]
-        ):
-            self.navigation_blocked = True
+        url = event["request"]["url"]
+        navigation = (
+            event["resourceType"] == "Document"
+            and event["frameId"] == self._main_frame_id
+        )
+        reason = None
+        if navigation and not self.allows_navigation(url):
+            reason = "Navigation outside the starting site was blocked."
+        elif self._robots is not None:
+            reason = self._robots.denial_reason(url)
+
+        if reason is None:
+            self._cdp.send("Fetch.continueRequest", request)
+        elif navigation:
+            self._navigation_block_reason = reason
             # A 204 cancels the navigation while keeping the current document.
             self._cdp.send("Fetch.fulfillRequest", {**request, "responseCode": 204})
         else:
-            self._cdp.send("Fetch.continueRequest", request)
+            self._cdp.send(
+                "Fetch.failRequest", {**request, "errorReason": "BlockedByClient"}
+            )
 
     def allows_navigation(self, url: str) -> bool:
-        return urlsplit(url)[:2] == self._origin
+        return self._origin is None or urlsplit(url)[:2] == self._origin
+
+    @property
+    def navigation_blocked(self) -> bool:
+        return self._navigation_block_reason is not None
+
+    def _require_allowed_navigation(self) -> None:
+        if self._navigation_block_reason is not None:
+            raise ActionException(self._navigation_block_reason)
 
     def stabilize(self) -> None:
         deadline = monotonic() + self.config.browser.global_timeout / 1000
@@ -85,7 +128,7 @@ class AgentBrowser:
         if remaining > 0:
             self.page.wait_for_timeout(remaining * 1000)
         self._last_interaction = monotonic()
-        self.navigation_blocked = False
+        self._navigation_block_reason = None
         try:
             operation()
             if not self.navigation_blocked:
@@ -97,10 +140,7 @@ class AgentBrowser:
         except Error as exc:
             raise ActionException(str(exc)) from exc
         finally:
-            if self.navigation_blocked:
-                raise ActionException(
-                    "Navigation outside the starting site was blocked."
-                )
+            self._require_allowed_navigation()
 
     @classmethod
     @contextmanager
@@ -109,13 +149,19 @@ class AgentBrowser:
     ) -> Generator["AgentBrowser", None, None]:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
-            context = browser.new_context(service_workers="block")
+            context = browser.new_context(
+                service_workers="block", user_agent=USER_AGENT
+            )
             context.add_init_script(script=load("init_script"))
             context.set_default_timeout(config.browser.global_timeout)
             try:
                 page = context.new_page()
-                page.goto(config.agent.start_url, wait_until="domcontentloaded")
-                session = cls(page, config, capture_snapshots=capture_snapshots)
+                session = cls(
+                    page,
+                    config,
+                    capture_snapshots=capture_snapshots,
+                    start_url=config.agent.start_url,
+                )
                 yield session
             finally:
                 context.close()
