@@ -1,3 +1,4 @@
+from dataclasses import replace
 from random import sample
 
 from playwright.sync_api import Locator
@@ -8,7 +9,7 @@ from ..browser.collection import compile_aria_collection
 from ..browser.record_groups import record_groups
 from .navigation import NavigationAgent
 
-MAX_EXAMPLE_LENGTH = 750
+MAX_EXAMPLE_LENGTH = 1600
 MIN_VOTES = 5
 MAX_VOTES = 20
 
@@ -80,7 +81,10 @@ class RecordDiscoveryAgent(NavigationAgent[list[AriaItem]]):
         return compile_aria_collection(body, snapshot, group) if group else None
 
     def _example(self, item: AriaItem) -> str:
-        view = self.browser.renderer.render(AriaSnapshot([item], {}))
+        renderer = replace(
+            self.browser.renderer, max_depth=3, max_summary_label_chars=240
+        )
+        view = renderer.render(AriaSnapshot([item], {}))
         return view.text[:MAX_EXAMPLE_LENGTH]
 
     def _accepts_group(self, state: dict, group: list[AriaItem]) -> bool:

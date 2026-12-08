@@ -5,6 +5,7 @@ from playwright.sync_api import Error, Locator
 
 from .aria import AriaItem, AriaSnapshot
 from .js import load
+from .record_groups import FlatRecord
 
 
 def iter_record_rows(collection: Locator) -> Iterator[list[AriaItem]]:
@@ -84,7 +85,8 @@ def compile_aria_collection(
     snapshot: AriaSnapshot,
     group: Sequence[AriaItem],
 ) -> Locator | None:
-    """Compile the selected ARIA siblings from a snapshot of base."""
+    """Compile the selected records from their sibling anchors in the snapshot."""
+    group = [item.anchor if isinstance(item, FlatRecord) else item for item in group]
     member_ids = {id(item) for item in group}
     if not group or len(member_ids) != len(group):
         return None
