@@ -92,3 +92,10 @@ embeddings together so stored vectors share the same model and dimensions.
 - Keep DOM scripts under `browser/js/` and run reads through its shared evaluator.
 - Prefer small, focused changes. Use debug logs and realistic listings to
   distinguish discovery failures from browser interaction and compilation failures.
+
+After crawling, the ontology pipeline discovers source-specific fields from
+summaries and populates `records.metadata` using Ollama and GLiNER on CPU. The
+nullable JSON object maps field names to lists of values and their summary
+offsets, or null where a field was not found. Updating a summary clears its
+metadata until extraction runs again. The pipeline checks that summaries have
+not changed during extraction before updating the source in a transaction.

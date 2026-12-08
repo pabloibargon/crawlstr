@@ -5,8 +5,11 @@ CREATE TABLE IF NOT EXISTS records (
     source_url text NOT NULL,
     detail_page_url text,
     summary text NOT NULL,
-    summary_embedding vector({dimensions}) NOT NULL
+    summary_embedding vector({dimensions}) NOT NULL,
+    metadata jsonb
 );
+
+ALTER TABLE records ADD COLUMN IF NOT EXISTS metadata jsonb;
 
 CREATE UNIQUE INDEX IF NOT EXISTS records_detail_key
     ON records (source_url, detail_page_url) WHERE detail_page_url IS NOT NULL;

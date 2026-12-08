@@ -13,6 +13,7 @@ dependencies = [
     "pypdf>=6,<8",
     "python-docx>=1.2,<2",
     "pyyaml>=6,<7",
+    "gliner2[local]",
 ]
 
 [tool.uv]
@@ -27,3 +28,4 @@ dev = [
     "ruff>=0.17.6",
     "ty>=1.2.0",
 ]
+

@@ -84,6 +84,8 @@ class PostgresStore:
                     INSERT INTO records (source_url, detail_page_url, summary, summary_embedding)
                     VALUES (%s, %s, %s, %s::vector)
                     ON CONFLICT {} DO UPDATE SET
+                        metadata = CASE WHEN records.summary IS DISTINCT FROM EXCLUDED.summary
+                                        THEN NULL ELSE records.metadata END,
                         summary = EXCLUDED.summary, summary_embedding = EXCLUDED.summary_embedding
                     RETURNING id
                 """).format(conflict),
@@ -200,7 +202,7 @@ class PostgresStore:
         with self.connection.cursor(row_factory=dict_row) as cursor:
             return cursor.execute(
                 """
-                SELECT r.id, r.source_url, r.detail_page_url, r.summary,
+                SELECT r.id, r.source_url, r.detail_page_url, r.summary, r.metadata,
                        COALESCE((SELECT jsonb_agg(
                            to_jsonb(s) || jsonb_build_object(
                                'chunks', COALESCE((SELECT jsonb_agg(
