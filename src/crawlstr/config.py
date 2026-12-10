@@ -12,6 +12,7 @@ class ModelConfig:
     model: str
     timeout: float = 60.0
     history_token_budget: int = 512
+    api_key_env: str | None = None
 
 
 @dataclass(frozen=True)

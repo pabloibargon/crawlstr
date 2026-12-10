@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from functools import lru_cache
@@ -17,13 +18,23 @@ class DecisionClient:
         self._http = http
         self.model = settings.model
         self.history_token_budget = settings.history_token_budget
-        self._tokenizer_available = True
+        self._tokenizer_available = settings.api_key_env is None
         self._cached_decision = lru_cache(maxsize=256)(self._request_decision)
 
     @classmethod
     @contextmanager
     def open(cls, settings: ModelConfig) -> Generator["DecisionClient", None, None]:
-        with httpx.Client(base_url=settings.base_url, timeout=settings.timeout) as http:
+        headers = {}
+        if settings.api_key_env:
+            key = os.getenv(settings.api_key_env)
+            if not key:
+                raise ValueError(
+                    f"Missing API key environment variable: {settings.api_key_env}"
+                )
+            headers["Authorization"] = f"Bearer {key}"
+        with httpx.Client(
+            base_url=settings.base_url, timeout=settings.timeout, headers=headers
+        ) as http:
             yield cls(http, settings)
 
     def count_tokens(self, content: str) -> int:

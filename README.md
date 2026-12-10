@@ -60,6 +60,7 @@ Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 | Setting | Purpose |
 | --- | --- |
 | `llm.base_url`, `llm.model` | Decision server URL and model name |
+| `llm.api_key_env` | Optional environment variable containing the decision API bearer key |
 | `llm.timeout` | HTTP request timeout in seconds |
 | `agent.start_url` | Starting website |
 | `agent.description` | Target information type |
@@ -74,6 +75,13 @@ Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 | `embedding.dimensions` | Embedding width used by pgvector |
 | `chunking.size`, `chunking.overlap` | Chunk length and overlap in characters |
 | `logging.level` | Application logging level |
+
+For Liquid's hosted SystemOne API, set `llm.base_url` to
+`https://api.liquid.ai/decisions/v1`, `llm.model` to `d1.2`, and
+`llm.api_key_env` to `LIQUID_API_KEY`. Export the key in that environment
+variable before starting the application. Hosted requests use the existing
+conservative byte estimate for history limits. Embeddings and ontology discovery
+still use their separately configured Ollama server.
 
 Each listing summary gets one embedding. Detail sections and document text are
 split into overlapping chunks, with PDF page numbers retained. Documents are
