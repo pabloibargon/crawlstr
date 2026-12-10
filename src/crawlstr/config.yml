@@ -3,7 +3,7 @@ logging:
 
 llm:
   base_url: http://localhost:11434/v1
-  model: d1:3b
+  model: d1:2b
   timeout: 60
   history_token_budget: 512
 

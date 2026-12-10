@@ -7,7 +7,7 @@ provides collection locator compilation and pagination discovery and replay.
 ## Setup
 
 Use Python 3.11 or later, [uv](https://docs.astral.sh/uv/), a local decision
-server configured for the `d1:3b` model and SystemOne endpoint, and an Ollama
+server configured for the `d1:2b` model and SystemOne endpoint, and an Ollama
 server with `embeddinggemma`. The default database is `grants` in a local
 PostgreSQL 17 server with pgvector available at `127.0.0.1:5432`.
 
