@@ -90,9 +90,46 @@ class DecisionClient:
             },
         }
 
-        return self._cached_decision(json.dumps(payload, ensure_ascii=False))
+        return self._cached_decision(json.dumps(payload, ensure_ascii=False))["choice"]
 
-    def _request_decision(self, serialized_payload: str) -> str:
+    def probabilities(
+        self, state: dict, criteria: dict[str, str], instructions: str
+    ) -> dict[str, float]:
+        payload = {
+            "model": self.model,
+            "state": json.dumps(state, ensure_ascii=False),
+            "questions": {
+                "decision": {
+                    "type": "choice",
+                    "instructions": instructions,
+                    "criteria": criteria,
+                }
+            },
+        }
+        return self._cached_decision(json.dumps(payload, ensure_ascii=False))[
+            "probabilities"
+        ]
+
+    def extract(self, text: str, entity: str) -> list[dict]:
+        payload = {
+            "model": self.model,
+            "state": text,
+            "questions": {
+                "extraction": {
+                    "type": "spans",
+                    "instructions": f"Extraction of: {entity}",
+                    "max": 64,
+                }
+            },
+        }
+        response = self._http.post("systemone", json=payload)
+        response.raise_for_status()
+        answer = response.json()["answers"]["extraction"]
+        if answer.get("at_least"):
+            raise RuntimeError("Span extraction reached its limit")
+        return answer["spans"]
+
+    def _request_decision(self, serialized_payload: str) -> dict:
         payload = json.loads(serialized_payload)
         if logger.isEnabledFor(logging.DEBUG):
             estimated_tokens = self.count_tokens(serialized_payload)
@@ -121,7 +158,7 @@ class DecisionClient:
             "Decision: %s | probability: %.2f%% | confidence: %.2f%%",
             choice,
             probability * 100,
-            answer["confidence"] * 100,
+            answer.get("confidence", probability) * 100,
         )
 
-        return choice
+        return answer
