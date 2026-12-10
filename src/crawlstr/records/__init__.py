@@ -1,6 +1,6 @@
-"""Extract detail pages from crawled listing records."""
+"""Ingest, store, and enrich crawled records."""
 
-from .extract import (
+from .pages import (
     DetailPage,
     DetailSection,
     DocumentReference,
@@ -13,7 +13,7 @@ __all__ = [
     "DetailPage",
     "DetailSection",
     "DocumentReference",
+    "PostgresStore",
     "detail_url",
     "extract_detail",
-    "PostgresStore",
 ]

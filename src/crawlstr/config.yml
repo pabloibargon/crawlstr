@@ -26,6 +26,8 @@ agent:
     - Funding organisations
     - News articles and funding announcements
     - Application guidance
+  extraction:
+    - Eligibility criteria
   search_queries:
     - funding opportunities
   max_navigation_steps: 20
@@ -48,3 +50,4 @@ embedding:
 chunking:
   size: 1500
   overlap: 200
+

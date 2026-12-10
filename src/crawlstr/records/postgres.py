@@ -84,12 +84,16 @@ class PostgresStore:
                     INSERT INTO records (source_url, detail_page_url, summary, summary_embedding)
                     VALUES (%s, %s, %s, %s::vector)
                     ON CONFLICT {} DO UPDATE SET
-                        metadata = CASE WHEN records.summary IS DISTINCT FROM EXCLUDED.summary
-                                        THEN NULL ELSE records.metadata END,
+                        metadata = NULL,
                         summary = EXCLUDED.summary, summary_embedding = EXCLUDED.summary_embedding
                     RETURNING id
                 """).format(conflict),
-                (source_url, detail_page_url, summary, json.dumps(summary_embedding)),
+                (
+                    source_url,
+                    detail_page_url,
+                    summary,
+                    json.dumps(summary_embedding),
+                ),
             ).fetchall()[0]
             if sections is not None:
                 document_ids = {

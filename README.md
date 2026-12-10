@@ -38,10 +38,13 @@ src/crawlstr/
     browser/render.py            scoped ARIA views
     browser/collection.py        compilation of ARIA groups into reusable locators
     decision.py                  decision HTTP client and token counts
-    detail/                      HTML detail sections and document references
-    detail/documents.py          PDF page and DOCX text extraction
-    detail/ingestion.py          summary, detail, and document ingestion
-    detail/postgres.py           record writes and hierarchical reads
+    records/                     record ingestion, storage, and enrichment
+    records/documents.py         PDF page and DOCX text extraction
+    records/ingestion.py         summary, detail, and document ingestion
+    records/postgres.py          record writes and hierarchical reads
+    records/pages.py             HTML detail sections and document references
+    records/metadata.py          metadata discovery and persistence
+    records/evidence.py          evidence extraction, compression, and filtering
 ```
 
 `NavigationAgent.loop()` checks for a result before selecting an action and
@@ -64,6 +67,7 @@ Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 | `llm.timeout` | HTTP request timeout in seconds |
 | `agent.start_url` | Starting website |
 | `agent.description` | Target information type |
+| `agent.extraction` | Metadata properties to extract from record content |
 | `agent.record_definition`, `agent.record_exclusions` | Semantic acceptance criteria |
 | `agent.search_queries` | Queries the navigation agent may submit |
 | `agent.max_steps` | Step budget for a cookie or next-page discovery |
@@ -104,6 +108,8 @@ embeddings together so stored vectors share the same model and dimensions.
 After crawling, the ontology pipeline discovers source-specific fields from
 summaries and populates `records.metadata` using Ollama and GLiNER on CPU. The
 nullable JSON object maps field names to lists of values and their summary
-offsets, or null where a field was not found. Updating a summary clears its
-metadata until extraction runs again. The pipeline checks that summaries have
+offsets, or null where a field was not found. Updating a record clears its metadata until extraction runs again. The pipeline checks that summaries have
 not changed during extraction before updating the source in a transaction.
+
+Configure `agent.extraction` in `config.yml` with entity names such as `Eligibility conditions` to extract evidence into metadata under those names. Extraction uses the configured decision and embedding models, including summary, page, and linked document evidence.
+

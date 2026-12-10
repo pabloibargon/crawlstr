@@ -1,0 +1,135 @@
+"""Discover metadata schemas and populate stored record summaries."""
+
+import logging
+import os
+from collections import defaultdict
+from contextlib import nullcontext
+
+import httpx
+from psycopg.types.json import Jsonb
+
+from ..config import Config
+from ..decision import DecisionClient
+from .embedding import EmbeddingModel
+from .evidence import extract_entity
+from .postgres import PostgresStore
+from .schema_discovery import (
+    FieldDiscovery,
+    MetadataExtractor,
+    Settings,
+    discover_schema,
+    metadata,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def populate_metadata(
+    store: PostgresStore, config: Config, embedder: EmbeddingModel
+) -> None:
+    """Discover source schemas and populate metadata after crawling."""
+    settings = Settings()
+    gliner_model = "fastino/gliner2.5-multi-v1"
+    lfm_model = "lfm3"
+    rows = store.connection.execute(
+        "SELECT id, source_url, summary FROM records WHERE source_url = %s ORDER BY id",
+        (config.agent.start_url,),
+    ).fetchall()
+    sources: dict[str, dict[int, str]] = defaultdict(dict)
+    for record_id, source, summary in rows:
+        if summary.strip():
+            sources[source][record_id] = summary
+    if not rows:
+        logger.info("No records to process")
+        return
+    values = {}
+    if sources:
+        from gliner2 import AutoExtractor
+
+        model = AutoExtractor.from_pretrained(gliner_model, map_location="cpu")
+        extractor = MetadataExtractor(model, settings)
+        with httpx.Client(
+            base_url=os.getenv("OLLAMA_HOST", config.embedding.base_url), timeout=600
+        ) as client:
+            discovery = FieldDiscovery(client, lfm_model, settings.seed)
+            for source, records in sources.items():
+                labels = discover_schema(records, discovery, extractor, settings)
+                if not labels:
+                    logger.warning("No usable fields discovered for %s", source)
+                    continue
+                values.update(metadata(records, extractor.extract(records, labels)))
+
+    decision_client = (
+        DecisionClient.open(config.model)
+        if config.agent.extraction
+        else nullcontext(None)
+    )
+    with decision_client as client:
+        for record_id, _, summary in rows:
+            if record_id not in values and not config.agent.extraction:
+                continue
+            record = store.get_record(record_id)
+            sources = (
+                [
+                    {
+                        "text": record["summary"],
+                        "chunk_id": None,
+                        "source": {"kind": "summary"},
+                    }
+                ]
+                if record["summary"].strip()
+                else []
+            )
+            seen_documents = set()
+            for section in record["sections"]:
+                for chunk in section["chunks"]:
+                    sources.append(
+                        {
+                            "text": chunk["text"],
+                            "chunk_id": chunk["id"],
+                            "source": {
+                                "kind": "html",
+                                "heading": section["heading"],
+                            },
+                        }
+                    )
+                for document in section["documents"]:
+                    if document["id"] in seen_documents:
+                        continue
+                    seen_documents.add(document["id"])
+                    for chunk in document["chunks"]:
+                        sources.append(
+                            {
+                                "text": chunk["text"],
+                                "chunk_id": chunk["id"],
+                                "source": {
+                                    "kind": "document",
+                                    "document_id": document["id"],
+                                    "url": document["url"],
+                                    "title": document["title"],
+                                    "page_start": chunk["page_start"],
+                                    "page_end": chunk["page_end"],
+                                },
+                            }
+                        )
+            fields = values.get(record_id, {}) | {
+                entity: extract_entity(sources, entity, client, embedder)
+                for entity in config.agent.extraction
+            }
+            with store.connection.transaction():
+                store.connection.execute(
+                    "SELECT id FROM records WHERE id = %s FOR UPDATE", (record_id,)
+                )
+                current = store.get_record(record_id)
+                if current["summary"] != summary or (
+                    current["summary"],
+                    current["sections"],
+                ) != (
+                    record["summary"],
+                    record["sections"],
+                ):
+                    raise RuntimeError(f"Record {record_id} changed during extraction")
+                store.connection.execute(
+                    "UPDATE records SET metadata = %s WHERE id = %s",
+                    (Jsonb(fields), record_id),
+                )

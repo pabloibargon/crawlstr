@@ -22,6 +22,7 @@ class AgentConfig:
     record_definition: str | None
     record_exclusions: list[str] | None
     search_queries: list[str] = field(default_factory=list)
+    extraction: list[str] = field(default_factory=list)
     max_steps: int = 20
     max_navigation_steps: int = 20
     max_pagination_pages: int = 20

@@ -4,11 +4,11 @@ from os import getenv
 from pathlib import Path
 
 from .config import Config
-from .detail.chunking import Chunker
-from .detail.embedding import EmbeddingModel
-from .detail.ingestion import RecordIngestion
-from .detail.postgres import PostgresStore
-from .ontology.pipeline import populate_metadata
+from .records.chunking import Chunker
+from .records.embedding import EmbeddingModel
+from .records.ingestion import RecordIngestion
+from .records.metadata import populate_metadata
+from .records.postgres import PostgresStore
 from .workflow import run_crawl
 
 logger = logging.getLogger(__name__ if __name__ != "__main__" else "crawlstr.__main__")
@@ -45,7 +45,7 @@ def main() -> None:
         EmbeddingModel.open(config.embedding) as model,
     ):
         run_crawl(config, emit_record=RecordIngestion(store, chunker, model))
-        populate_metadata(store, config)
+        populate_metadata(store, config, model)
 
 
 if __name__ == "__main__":

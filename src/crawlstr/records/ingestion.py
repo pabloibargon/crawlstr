@@ -15,7 +15,7 @@ from ..browser.session import AgentBrowser
 from .chunking import Chunker
 from .documents import extract_document
 from .embedding import EmbeddingModel
-from .extract import DetailSection, DocumentReference, detail_url, extract_detail
+from .pages import DetailSection, DocumentReference, detail_url, extract_detail
 from .postgres import EmbeddedChunk, EmbeddedDocument, EmbeddedSection, PostgresStore
 
 logger = logging.getLogger(__name__)
