@@ -3,7 +3,7 @@ logging:
 
 llm:
   base_url: http://localhost:11434/v1
-  model: d1:2b
+  model: crawlstr-d1:16k
   timeout: 60
   history_token_budget: 512
   # For Liquid's hosted SystemOne API, set base_url to
@@ -12,7 +12,7 @@ llm:
 
 agent:
   #start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
-  start_url: https://www.ukri.org/
+  start_url: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals
   max_steps: 20
   description: funding opportunities
   record_definition: >

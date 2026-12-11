@@ -4,10 +4,12 @@ import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from functools import lru_cache
+from itertools import pairwise
 
 import httpx
 
 from .config import ModelConfig
+from .text import sentence_boundaries
 
 logger = logging.getLogger(__name__)
 MAX_DECISION_CANDIDATES = 255
@@ -19,6 +21,7 @@ class DecisionClient:
         self.model = settings.model
         self.history_token_budget = settings.history_token_budget
         self._tokenizer_available = settings.api_key_env is None
+        self._spans_available = True
         self._cached_decision = lru_cache(maxsize=256)(self._request_decision)
 
     @classmethod
@@ -111,6 +114,8 @@ class DecisionClient:
         ]
 
     def extract(self, text: str, entity: str) -> list[dict]:
+        if not self._spans_available:
+            return self._extract_sentences(text, entity)
         payload = {
             "model": self.model,
             "state": text,
@@ -123,11 +128,55 @@ class DecisionClient:
             },
         }
         response = self._http.post("systemone", json=payload)
+        if (
+            response.status_code == 400
+            and "questions.extraction" in response.text
+            and "must be one of" in response.text
+        ):
+            self._spans_available = False
+            logger.info("Native spans unavailable; using sentence decisions")
+            return self._extract_sentences(text, entity)
         response.raise_for_status()
         answer = response.json()["answers"]["extraction"]
         if answer.get("at_least"):
             raise RuntimeError("Span extraction reached its limit")
         return answer["spans"]
+
+    def _extract_sentences(self, text: str, entity: str) -> list[dict]:
+        boundaries = sentence_boundaries(text)
+        sentences = []
+        for start, end in pairwise(boundaries):
+            while start < end and text[start].isspace():
+                start += 1
+            while end > start and text[end - 1].isspace():
+                end -= 1
+            if start < end:
+                sentences.append((start, end))
+        spans = []
+        for offset in range(0, len(sentences), 8):
+            batch = sentences[offset : offset + 8]
+            state = {f"s{i}": text[start:end] for i, (start, end) in enumerate(batch)}
+            questions = {
+                key: {"type": "noul", "instructions": f"Does {key} specify {entity}?"}
+                for key in state
+            }
+            response = self._http.post(
+                "systemone",
+                json={"model": self.model, "state": state, "questions": questions},
+            )
+            response.raise_for_status()
+            answers = response.json()["answers"]
+            for i, (start, end) in enumerate(batch):
+                probability = answers[f"s{i}"]["noul"]
+                if probability > 0.30:
+                    spans.append(
+                        {
+                            "text": text[start:end],
+                            "span": [start, end],
+                            "found": probability,
+                        }
+                    )
+        return spans
 
     def _request_decision(self, serialized_payload: str) -> dict:
         payload = json.loads(serialized_payload)

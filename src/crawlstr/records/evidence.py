@@ -1,28 +1,15 @@
 """Extract, compress and filter source evidence for configured entities."""
 
 import math
-import re
 from concurrent.futures import ThreadPoolExecutor
 
-BOUNDARY = re.compile(r"[.!?](?:[\"'’”)]*)\s+(?=[A-Z0-9‘“(•])")
-ABBREVIATION = re.compile(
-    r"(?:\b(?:e\.g|i\.e|etc|Dr|Mr|Mrs|Ms|Prof|St|No|vs|Fig|al)\.|\b[A-Z]\.)$",
-    re.IGNORECASE,
-)
+from ..text import sentence_boundaries
 
 
 def extract_statements(sources, entity, client, pool):
     def extract(source):
         text = source["text"]
-        boundaries = (
-            [0]
-            + [
-                m.end()
-                for m in BOUNDARY.finditer(text)
-                if not ABBREVIATION.search(text[: m.start() + 1])
-            ]
-            + [len(text)]
-        )
+        boundaries = sentence_boundaries(text)
         statements = {}
         for hit in client.extract(text, entity):
             start, end = hit["span"]
