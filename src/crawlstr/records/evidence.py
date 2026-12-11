@@ -1,8 +1,9 @@
 """Extract, compress and filter source evidence for configured entities."""
 
 import logging
-import math
 from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
 
 from ..ai.chunking import sentence_boundaries
 
@@ -38,22 +39,21 @@ def extract_statements(sources, entity, client, pool):
 
 
 def compress(items, entity, client, embedder, pool):
-    vectors = embedder.embed([item["span"] for item in items])
-    unit = [[x / math.sqrt(sum(y * y for y in v)) for x in v] for v in vectors]
-    neighbours = [[] for _ in items]
-    for i, a in enumerate(unit):
-        for j in range(i + 1, len(unit)):
-            similarity = sum(x * y for x, y in zip(a, unit[j]))
-            if similarity >= 0.60:
-                neighbours[i].append((similarity, j))
-                neighbours[j].append((similarity, i))
-    pairs = sorted(
-        {
-            (min(i, j), max(i, j))
-            for i, choices in enumerate(neighbours)
-            for _, j in sorted(choices, key=lambda x: (-x[0], x[1]))[:10]
-        }
-    )
+    if not items:
+        return []
+    vectors = np.asarray(embedder.embed([item["span"] for item in items]), dtype=float)
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    if np.any(norms == 0):
+        raise ValueError("Cannot compare zero-length embedding vectors")
+    unit = vectors / norms
+    pairs = set()
+    for start in range(0, len(items), 256):
+        for i, scores in enumerate(unit[start : start + 256] @ unit.T, start):
+            scores[i] = -np.inf
+            for j in np.argsort(-scores, kind="stable")[:10]:
+                if scores[j] >= 0.60:
+                    pairs.add((min(i, int(j)), max(i, int(j))))
+    pairs = sorted(pairs)
     criteria = {
         "keep_a": f"Statement A sufficiently covers the information in statement B regarding {entity}.",
         "keep_b": f"Statement B sufficiently covers the information in statement A regarding {entity}.",
