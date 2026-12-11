@@ -1,9 +1,10 @@
 """Extract, compress and filter source evidence for configured entities."""
 
+import logging
 import math
 from concurrent.futures import ThreadPoolExecutor
 
-from ..text import sentence_boundaries
+from ..ai.chunking import sentence_boundaries
 
 
 def extract_statements(sources, entity, client, pool):
@@ -133,6 +134,15 @@ def filter_groups(groups, entity, client, pool):
 
 def extract_entity(sources, entity, client, embedder):
     with ThreadPoolExecutor(max_workers=8) as pool:
+        logging.getLogger(__name__).info(
+            "Extracting %s from %d sources", entity, len(sources)
+        )
         items = extract_statements(sources, entity, client, pool)
+        logging.getLogger(__name__).info(
+            "Extracted %d statements for %s", len(items), entity
+        )
         groups = compress(items, entity, client, embedder, pool)
+        logging.getLogger(__name__).info(
+            "Compressed %s into %d groups", entity, len(groups)
+        )
         return filter_groups(groups, entity, client, pool)

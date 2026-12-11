@@ -6,12 +6,12 @@ from playwright.sync_api import Page
 from crawlstr.agents.cookies import CookieAgent
 from crawlstr.agents.pagination import PaginationAgent
 from crawlstr.agents.records import RecordDiscoveryAgent
+from crawlstr.ai.decision import DecisionClient
 from crawlstr.browser import AgentBrowser
 from crawlstr.browser.aria import AriaSnapshot
 from crawlstr.browser.collection import compile_aria_collection
 from crawlstr.browser.record_groups import record_groups
 from crawlstr.config import AgentConfig, Config
-from crawlstr.decision import DecisionClient
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 

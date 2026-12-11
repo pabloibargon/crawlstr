@@ -71,6 +71,10 @@ class Config:
     @classmethod
     def load(cls, path: Path) -> "Config":
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return cls.from_mapping(config)
+
+    @classmethod
+    def from_mapping(cls, config: dict) -> "Config":
         return cls(
             model=ModelConfig(**config.get("llm", {})),
             agent=AgentConfig(**config.get("agent", {})),

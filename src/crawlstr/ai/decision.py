@@ -8,8 +8,8 @@ from itertools import pairwise
 
 import httpx
 
-from .config import ModelConfig
-from .text import sentence_boundaries
+from ..config import ModelConfig
+from .chunking import sentence_boundaries
 
 logger = logging.getLogger(__name__)
 MAX_DECISION_CANDIDATES = 255

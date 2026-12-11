@@ -14,13 +14,13 @@ from .agents.cookies import CookieAgent
 from .agents.navigation import NavigationBudgetExhausted, NavigationHistoricalStep
 from .agents.pagination import CompiledPagination, PaginationAgent
 from .agents.records import RecordDiscoveryAgent
+from .ai.decision import DecisionClient
 from .browser import AgentBrowser
 from .browser.actions import ClickAction, SearchAction
 from .browser.actions.action import TransitiveAction
 from .browser.aria import AriaItem, ElementReference
 from .browser.collection import iter_record_rows
 from .config import AgentConfig, Config
-from .decision import DecisionClient
 
 logger = logging.getLogger(__name__)
 InteractiveAction = ClickAction | SearchAction

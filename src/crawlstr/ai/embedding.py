@@ -1,5 +1,6 @@
 """Batch retrieval-document embeddings via Ollama."""
 
+import logging
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 
@@ -22,6 +23,12 @@ class EmbeddingModel:
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         embeddings: list[list[float]] = []
         for start in range(0, len(texts), 32):
+            logging.getLogger(__name__).info(
+                "Embedding chunks %d–%d of %d",
+                start + 1,
+                min(start + 32, len(texts)),
+                len(texts),
+            )
             response = self.client.post(
                 "api/embed",
                 json={

@@ -8,9 +8,9 @@ from contextlib import nullcontext
 import httpx
 from psycopg.types.json import Jsonb
 
+from ..ai.decision import DecisionClient
+from ..ai.embedding import EmbeddingModel
 from ..config import Config
-from ..decision import DecisionClient
-from .embedding import EmbeddingModel
 from .evidence import extract_entity
 from .postgres import PostgresStore
 from .schema_discovery import (
@@ -42,6 +42,7 @@ def populate_metadata(
     if not rows:
         logger.info("No records to process")
         return
+    logger.info("Discovering metadata for %d records", len(rows))
     values = {}
     if sources:
         from gliner2 import AutoExtractor
@@ -68,6 +69,7 @@ def populate_metadata(
         for record_id, _, summary in rows:
             if record_id not in values and not config.agent.extraction:
                 continue
+            logger.info("Extracting metadata for record %s", record_id)
             record = store.get_record(record_id)
             sources = (
                 [
@@ -133,3 +135,4 @@ def populate_metadata(
                     "UPDATE records SET metadata = %s WHERE id = %s",
                     (Jsonb(fields), record_id),
                 )
+            logger.info("Stored metadata for record %s", record_id)

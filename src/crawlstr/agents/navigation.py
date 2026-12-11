@@ -4,11 +4,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar, Generic, TypeVar
 
+from ..ai.decision import DecisionClient
 from ..browser import Action, AgentBrowser
 from ..browser.actions import InspectAction
 from ..browser.actions.action import ActionException, TransitiveAction
 from ..browser.render import RenderedView
-from ..decision import DecisionClient
 
 logger = logging.getLogger(__name__)
 ReturnType = TypeVar("ReturnType")

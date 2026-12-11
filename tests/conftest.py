@@ -5,8 +5,8 @@ import httpx
 import pytest
 from playwright.sync_api import sync_playwright
 
+from crawlstr.ai.decision import DecisionClient
 from crawlstr.config import Config
-from crawlstr.decision import DecisionClient
 
 
 @pytest.fixture(scope="session")

@@ -10,11 +10,11 @@ from zipfile import BadZipFile
 from docx.opc.exceptions import PackageNotFoundError
 from pypdf.errors import PyPdfError
 
+from ..ai.chunking import Chunker
+from ..ai.embedding import EmbeddingModel
 from ..browser.aria import AriaItem
 from ..browser.session import AgentBrowser
-from .chunking import Chunker
 from .documents import extract_document
-from .embedding import EmbeddingModel
 from .pages import DetailSection, DocumentReference, detail_url, extract_detail
 from .postgres import EmbeddedChunk, EmbeddedDocument, EmbeddedSection, PostgresStore
 
@@ -49,6 +49,7 @@ class RecordIngestion:
     def __call__(self, browser: AgentBrowser, row: list[AriaItem]) -> None:
         summary = "\n".join(dict.fromkeys(_summary_text(row)))
         url = detail_url(row, browser.page.url)
+        logger.info("Processing record: %s", url or summary[:150])
         detail = extract_detail(row, browser=browser) if url else None
         sections = None
         documents: dict[str, EmbeddedDocument] = {}
@@ -105,6 +106,7 @@ class RecordIngestion:
         reference: DocumentReference,
         documents: dict[str, EmbeddedDocument],
     ) -> EmbeddedDocument | None:
+        logger.info("Processing document: %s", reference.url)
         data = browser.fetch_document(reference.url)
         if data is None:
             return None
@@ -132,6 +134,7 @@ class RecordIngestion:
                 return None
             if not parts:
                 logger.warning("Document has no extractable text: %s", reference.url)
+            logger.info("Document %s has %d chunks", reference.url, len(parts))
             vectors = self.model.embed([text for text, _ in parts])
             chunks = [
                 EmbeddedChunk(text, vector, page)
