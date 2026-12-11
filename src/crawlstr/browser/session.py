@@ -132,6 +132,9 @@ class AgentBrowser:
     def go_back(self) -> None:
         self._interact(lambda: self.page.go_back(wait_until="domcontentloaded"))
 
+    def go_to(self, url: str) -> None:
+        self._interact(lambda: self._navigation.goto(url))
+
     def _interact(self, operation: Callable[[], object]) -> None:
         remaining = self.config.browser.action_interval_seconds - (
             monotonic() - self._last_interaction

@@ -167,6 +167,9 @@ class PaginationAgent(NavigationAgent[CompiledPagination | None]):
             elif advanced:
                 page.reload(wait_until="domcontentloaded")
                 self.browser.stabilize()
+            if advanced and (page.url != url or _records(self.collection) != rows):
+                logger.debug("History did not restore the listing; reopening %s", url)
+                self.browser.go_to(url)
             if advanced and page.url == url and _records(self.collection) == rows:
                 return workflow
 
