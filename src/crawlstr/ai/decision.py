@@ -23,6 +23,7 @@ class DecisionClient:
         self._tokenizer_available = settings.api_key_env is None
         self._spans_available = True
         self._cached_decision = lru_cache(maxsize=256)(self._request_decision)
+        self._cached_extract = lru_cache(maxsize=None)(self._request_extract)
 
     @classmethod
     @contextmanager
@@ -114,6 +115,9 @@ class DecisionClient:
         ]
 
     def extract(self, text: str, entity: str) -> list[dict]:
+        return self._cached_extract(text, entity)
+
+    def _request_extract(self, text: str, entity: str) -> list[dict]:
         if not self._spans_available:
             return self._extract_sentences(text, entity)
         payload = {
