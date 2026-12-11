@@ -3,9 +3,9 @@ from argparse import ArgumentParser
 from os import getenv
 from pathlib import Path
 
+from .ai.chunking import Chunker
+from .ai.embedding import EmbeddingModel
 from .config import Config
-from .records.chunking import Chunker
-from .records.embedding import EmbeddingModel
 from .records.ingestion import RecordIngestion
 from .records.metadata import populate_metadata
 from .records.postgres import PostgresStore
