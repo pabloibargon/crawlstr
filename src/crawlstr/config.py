@@ -82,7 +82,7 @@ class DiscoveryConfig:
 @dataclass(frozen=True)
 class ChunkingConfig:
     size: int = 1500
-    overlap: int = 200
+    hard_limit: int = 2000
 
 
 @dataclass(frozen=True)
