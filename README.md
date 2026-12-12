@@ -77,9 +77,9 @@ Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 | `browser.action_interval_seconds` | Minimum interval between browser interactions |
 | `browser.global_timeout` | Browser timeout in milliseconds |
 | `postgres.dsn` | PostgreSQL connection string |
-| `embedding.base_url`, `embedding.model` | Ollama URL and embedding model |
+| `embedding.base_url`, `embedding.model` | Embedding endpoint and model (Ollama by default) |
 | `generation.model`, `generation.timeout`, `generation.context` | Ollama generation model, timeout in seconds and context length in tokens |
-| `generation.base_url` | Defaults to `embedding.base_url`. For discovery, `OLLAMA_HOST` takes precedence. |
+| `generation.base_url` | Defaults to `embedding.base_url` for Ollama embeddings, otherwise `http://localhost:11434`. For discovery, `OLLAMA_HOST` takes precedence. |
 | `discovery.model` | GLiNER checkpoint for metadata extraction |
 | `discovery.discovery_records`, `discovery.development_records`, `discovery.seed` | Schema sampling sizes and random seed |
 | `discovery.min_discovery`, `discovery.min_support`, `discovery.max_constancy`, `discovery.max_redundancy`, `discovery.span_iou` | Field selection thresholds |
@@ -93,7 +93,19 @@ For Liquid's hosted SystemOne API, set `llm.base_url` to
 `llm.api_key_env` to `LIQUID_API_KEY`. Export the key in that environment
 variable before starting the application. Hosted requests use the existing
 conservative byte estimate for history limits. Embeddings and ontology discovery
-still use their separately configured Ollama server.
+are configured separately.
+
+For Cloudflare Workers AI, replace the embedding settings below with your account
+ID in the URL and export your token as `CLOUDFLARE_API_TOKEN`. Setting
+`embedding.api_key_env` selects the OpenAI-compatible embeddings API.
+
+```yaml
+embedding:
+  base_url: https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1
+  model: "@cf/baai/bge-base-en-v1.5"
+  dimensions: 768
+  api_key_env: CLOUDFLARE_API_TOKEN
+```
 
 Each listing summary gets one embedding. Detail sections and document text are
 split into overlapping chunks, with PDF page numbers retained. Documents are

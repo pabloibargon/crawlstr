@@ -1,6 +1,7 @@
-"""Batch retrieval-document embeddings via Ollama."""
+"""Batch retrieval-document embeddings via Ollama or OpenAI-compatible endpoints."""
 
 import logging
+import os
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 
@@ -18,7 +19,12 @@ class EmbeddingModel:
     @classmethod
     @contextmanager
     def open(cls, config: EmbeddingConfig) -> Generator["EmbeddingModel", None, None]:
-        with httpx.Client(base_url=config.base_url, timeout=config.timeout) as client:
+        headers = {}
+        if config.api_key_env:
+            headers["Authorization"] = f"Bearer {os.environ[config.api_key_env]}"
+        with httpx.Client(
+            base_url=config.base_url, timeout=config.timeout, headers=headers
+        ) as client:
             yield cls(client, config)
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
@@ -31,16 +37,27 @@ class EmbeddingModel:
                 start + len(batch),
                 len(missing),
             )
-            response = self.client.post(
-                "api/embed",
-                json={
-                    "model": self.config.model,
-                    "input": [f"title: none | text: {text}" for text in batch],
-                    "dimensions": self.config.dimensions,
-                    "truncate": False,
-                },
-            )
-            response.raise_for_status()
-            embeddings = response.json()["embeddings"]
+            embeddings = self._embed_batch(batch)
             self._cache.update(dict(zip(batch, embeddings, strict=True)))
         return [self._cache[text] for text in texts]
+
+    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+        if self.config.api_key_env:
+            response = self.client.post(
+                "embeddings", json={"model": self.config.model, "input": batch}
+            )
+            response.raise_for_status()
+            rows = sorted(response.json()["data"], key=lambda row: row["index"])
+            return [row["embedding"] for row in rows]
+
+        response = self.client.post(
+            "api/embed",
+            json={
+                "model": self.config.model,
+                "input": [f"title: none | text: {text}" for text in batch],
+                "dimensions": self.config.dimensions,
+                "truncate": False,
+            },
+        )
+        response.raise_for_status()
+        return response.json()["embeddings"]

@@ -55,6 +55,7 @@ class EmbeddingConfig:
     model: str = "embeddinggemma"
     dimensions: int = 768
     timeout: float = 60.0
+    api_key_env: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,9 @@ class Config:
     def from_mapping(cls, config: dict) -> "Config":
         embedding = EmbeddingConfig(**config.get("embedding", {}))
         generation: dict = {
-            "base_url": embedding.base_url,
+            "base_url": GenerationConfig.base_url
+            if embedding.api_key_env
+            else embedding.base_url,
             **config.get("generation", {}),
         }
         return cls(
