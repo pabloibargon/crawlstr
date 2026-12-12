@@ -157,8 +157,9 @@ class DecisionClient:
             if start < end:
                 sentences.append((start, end))
         spans = []
-        for offset in range(0, len(sentences), 8):
-            batch = sentences[offset : offset + 8]
+        offset, batch_size = 0, 8
+        while offset < len(sentences):
+            batch = sentences[offset : offset + batch_size]
             state = {f"s{i}": text[start:end] for i, (start, end) in enumerate(batch)}
             questions = {
                 key: {"type": "noul", "instructions": f"Does {key} specify {entity}?"}
@@ -168,7 +169,15 @@ class DecisionClient:
                 "systemone",
                 json={"model": self.model, "state": state, "questions": questions},
             )
+            if (
+                response.status_code == 400
+                and "prompt is longer than the context length" in response.text
+                and len(batch) > 1
+            ):
+                batch_size = len(batch) // 2
+                continue
             response.raise_for_status()
+            offset += len(batch)
             answers = response.json()["answers"]
             for i, (start, end) in enumerate(batch):
                 probability = answers[f"s{i}"]["noul"]
