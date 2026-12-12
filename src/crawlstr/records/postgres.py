@@ -16,7 +16,8 @@ from psycopg.rows import dict_row
 class EmbeddedChunk:
     text: str
     embedding: list[float]
-    page: int | None = None
+    page_start: int | None = None
+    page_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,7 @@ class PostgresStore:
                 INSERT INTO document_chunk (document_id, chunk_id, page_start, page_end, ordinal)
                 VALUES (%s, %s, %s, %s, %s)
                 """,
-                (document_id, chunk_id, chunk.page, chunk.page, ordinal),
+                (document_id, chunk_id, chunk.page_start, chunk.page_end, ordinal),
             )
         return document_id
 

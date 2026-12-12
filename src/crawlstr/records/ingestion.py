@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from bisect import bisect_right
 from collections.abc import Iterator
 from hashlib import sha256
 from zipfile import BadZipFile
@@ -14,7 +15,7 @@ from ..ai.chunking import Chunker
 from ..ai.embedding import EmbeddingModel
 from ..browser.aria import AriaItem
 from ..browser.session import AgentBrowser
-from .documents import extract_document
+from .documents import DocumentText, extract_document
 from .pages import DetailSection, DocumentReference, detail_url, extract_detail
 from .postgres import EmbeddedChunk, EmbeddedDocument, EmbeddedSection, PostgresStore
 
@@ -38,6 +39,46 @@ def _summary_text(items: list[AriaItem]) -> Iterator[str]:
             if value and (text := " ".join(str(value).split())):
                 yield text
         yield from _summary_text(item.children)
+
+
+def _document_chunks(
+    parts: Iterator[DocumentText], chunker: Chunker
+) -> Iterator[tuple[str, int | None, int | None]]:
+    """Chunk consecutive pages together while retaining their original offsets."""
+    pages = []
+
+    def chunk_pages():
+        text = "\n".join(part.text for part in pages)
+        starts = []
+        ends = []
+        offset = 0
+        for part in pages:
+            starts.append(offset)
+            offset += len(part.text)
+            ends.append(offset)
+            offset += 1
+        for start, end in chunker.ranges(text):
+            raw = text[start:end]
+            chunk = raw.strip()
+            if not chunk:
+                continue
+            first = start + len(raw) - len(raw.lstrip())
+            last = start + len(raw.rstrip()) - 1
+            first_page = bisect_right(ends, first)
+            last_page = bisect_right(starts, last) - 1
+            yield chunk, pages[first_page].page, pages[last_page].page
+
+    for part in parts:
+        if pages and (
+            part.page is None
+            or pages[-1].page is None
+            or part.page != pages[-1].page + 1
+        ):
+            yield from chunk_pages()
+            pages = []
+        pages.append(part)
+    if pages:
+        yield from chunk_pages()
 
 
 class RecordIngestion:
@@ -116,11 +157,11 @@ class RecordIngestion:
         chunks = []
         if not self.store.has_document(digest):
             try:
-                parts = [
-                    (chunk, part.page)
-                    for part in extract_document(data, reference.format)
-                    for chunk in self.chunker.split(part.text)
-                ]
+                parts = list(
+                    _document_chunks(
+                        extract_document(data, reference.format), self.chunker
+                    )
+                )
             except (
                 BadZipFile,
                 PackageNotFoundError,
@@ -135,10 +176,12 @@ class RecordIngestion:
             if not parts:
                 logger.warning("Document has no extractable text: %s", reference.url)
             logger.info("Document %s has %d chunks", reference.url, len(parts))
-            vectors = self.model.embed([text for text, _ in parts])
+            vectors = self.model.embed([text for text, _, _ in parts])
             chunks = [
-                EmbeddedChunk(text, vector, page)
-                for (text, page), vector in zip(parts, vectors, strict=True)
+                EmbeddedChunk(text, vector, page_start, page_end)
+                for (text, page_start, page_end), vector in zip(
+                    parts, vectors, strict=True
+                )
             ]
         return EmbeddedDocument(
             digest, reference.url, reference.format, chunks, reference.label or None
