@@ -53,7 +53,18 @@ def compress(items, entity, client, embedder, pool):
             for j in np.argsort(-scores, kind="stable")[:10]:
                 if scores[j] >= 0.60:
                     pairs.add((min(i, int(j)), max(i, int(j))))
-    pairs = sorted(pairs)
+    pairs = sorted(
+        (i, j)
+        for i, j in pairs
+        if not (
+            items[i]["chunk_id"] == items[j]["chunk_id"]
+            and items[i]["source"] == items[j]["source"]
+            and (
+                items[i]["chunk_id"] is not None
+                or items[i]["source"]["kind"] == "summary"
+            )
+        )
+    )
     criteria = {
         "keep_a": f"Statement A sufficiently covers the information in statement B regarding {entity}.",
         "keep_b": f"Statement B sufficiently covers the information in statement A regarding {entity}.",
