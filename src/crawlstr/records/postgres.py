@@ -201,10 +201,10 @@ class PostgresStore:
         ).fetchall()[0]
         return chunk_id
 
-    def get_record(self, record_id: int) -> dict[str, Any] | None:
-        """Read the record, ordered sections, document links, and chunk text."""
+    def get_record(self, record_id: int) -> dict[str, Any]:
+        """Read one existing record with its sections, document links and chunks."""
         with self.connection.cursor(row_factory=dict_row) as cursor:
-            return cursor.execute(
+            record = cursor.execute(
                 """
                 SELECT r.id, r.source_url, r.detail_page_url, r.summary, r.metadata,
                        COALESCE((SELECT jsonb_agg(
@@ -231,6 +231,9 @@ class PostgresStore:
                 """,
                 (record_id,),
             ).fetchone()
+            if record is None:
+                raise LookupError(f"Record {record_id} not found")
+            return record
 
     def search_summaries(
         self, embedding: list[float], limit: int = 10

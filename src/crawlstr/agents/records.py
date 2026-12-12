@@ -46,11 +46,11 @@ class RecordDiscoveryAgent(NavigationAgent[list[AriaItem]]):
             indices = sorted({0, len(group) // 2, len(group) - 1})
             samples[key] = "\n".join(self._example(group[i]) for i in indices)
 
-        settings = self.browser.config.agent
+        config = self.browser.config.agent
         state = {
             "url": page.url,
-            "record_definition": settings.record_definition or settings.description,
-            "record_exclusions": settings.record_exclusions or [],
+            "record_definition": config.record_definition or config.description,
+            "record_exclusions": config.record_exclusions or [],
         }
         while samples:
             if len(samples) == 1:

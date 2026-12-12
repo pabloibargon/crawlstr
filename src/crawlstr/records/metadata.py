@@ -4,19 +4,19 @@ import logging
 import os
 from collections import defaultdict
 from contextlib import nullcontext
+from dataclasses import replace
 
-import httpx
 from psycopg.types.json import Jsonb
 
 from ..ai.decision import DecisionClient
 from ..ai.embedding import EmbeddingModel
+from ..ai.generation import GenerationClient
 from ..config import Config
 from .evidence import extract_entity
 from .postgres import PostgresStore
 from .schema_discovery import (
     FieldDiscovery,
     MetadataExtractor,
-    Settings,
     discover_schema,
     metadata,
 )
@@ -28,33 +28,35 @@ def populate_metadata(
     store: PostgresStore, config: Config, embedder: EmbeddingModel
 ) -> None:
     """Discover source schemas and populate metadata after crawling."""
-    settings = Settings()
-    gliner_model = "fastino/gliner2.5-multi-v1"
-    lfm_model = "lfm3"
     rows = store.connection.execute(
         "SELECT id, source_url, summary FROM records WHERE source_url = %s ORDER BY id",
         (config.agent.start_url,),
     ).fetchall()
-    sources: dict[str, dict[int, str]] = defaultdict(dict)
+    summaries: dict[str, dict[int, str]] = defaultdict(dict)
     for record_id, source, summary in rows:
         if summary.strip():
-            sources[source][record_id] = summary
+            summaries[source][record_id] = summary
     if not rows:
         logger.info("No records to process")
         return
     logger.info("Discovering metadata for %d records", len(rows))
     values = {}
-    if sources:
+    if summaries:
         from gliner2 import AutoExtractor
 
-        model = AutoExtractor.from_pretrained(gliner_model, map_location="cpu")
-        extractor = MetadataExtractor(model, settings)
-        with httpx.Client(
-            base_url=os.getenv("OLLAMA_HOST", config.embedding.base_url), timeout=600
-        ) as client:
-            discovery = FieldDiscovery(client, lfm_model, settings.seed)
-            for source, records in sources.items():
-                labels = discover_schema(records, discovery, extractor, settings)
+        model = AutoExtractor.from_pretrained(
+            config.discovery.model, map_location="cpu"
+        )
+        extractor = MetadataExtractor(model, config.discovery)
+        generation = config.generation
+        if host := os.getenv("OLLAMA_HOST"):
+            generation = replace(generation, base_url=host)
+        with GenerationClient.open(generation) as client:
+            discovery = FieldDiscovery(client, config.discovery.seed)
+            for source, records in summaries.items():
+                labels = discover_schema(
+                    records, discovery, extractor, config.discovery
+                )
                 if not labels:
                     logger.warning("No usable fields discovered for %s", source)
                     continue

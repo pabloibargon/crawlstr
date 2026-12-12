@@ -16,30 +16,30 @@ MAX_DECISION_CANDIDATES = 255
 
 
 class DecisionClient:
-    def __init__(self, http: httpx.Client, settings: ModelConfig):
+    def __init__(self, http: httpx.Client, config: ModelConfig):
         self._http = http
-        self.model = settings.model
-        self.history_token_budget = settings.history_token_budget
-        self._tokenizer_available = settings.api_key_env is None
+        self.model = config.model
+        self.history_token_budget = config.history_token_budget
+        self._tokenizer_available = config.api_key_env is None
         self._spans_available = True
         self._cached_decision = lru_cache(maxsize=256)(self._request_decision)
         self._cached_extract = lru_cache(maxsize=None)(self._request_extract)
 
     @classmethod
     @contextmanager
-    def open(cls, settings: ModelConfig) -> Generator["DecisionClient", None, None]:
+    def open(cls, config: ModelConfig) -> Generator["DecisionClient", None, None]:
         headers = {}
-        if settings.api_key_env:
-            key = os.getenv(settings.api_key_env)
+        if config.api_key_env:
+            key = os.getenv(config.api_key_env)
             if not key:
                 raise ValueError(
-                    f"Missing API key environment variable: {settings.api_key_env}"
+                    f"Missing API key environment variable: {config.api_key_env}"
                 )
             headers["Authorization"] = f"Bearer {key}"
         with httpx.Client(
-            base_url=settings.base_url, timeout=settings.timeout, headers=headers
+            base_url=config.base_url, timeout=config.timeout, headers=headers
         ) as http:
-            yield cls(http, settings)
+            yield cls(http, config)
 
     def count_tokens(self, content: str) -> int:
         if self._tokenizer_available:

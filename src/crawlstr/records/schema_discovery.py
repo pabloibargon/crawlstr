@@ -1,44 +1,12 @@
 """Discover source-specific summary fields and extract their evidence."""
 
-import json
 import random
 import unicodedata
 from collections import Counter, defaultdict
-from dataclasses import dataclass
 from typing import Any
 
-import httpx
-
-
-@dataclass(frozen=True)
-class Settings:
-    discovery_records: int = 10
-    development_records: int = 20
-    seed: int = 42
-    min_discovery: float = 0.20
-    min_support: float = 0.75
-    max_constancy: float = 0.85
-    max_redundancy: float = 0.65
-    span_iou: float = 0.80
-    threshold: float = 0.50
-    label_batch_size: int = 0
-
-    def __post_init__(self) -> None:
-        if not 1 <= self.discovery_records <= self.development_records:
-            raise ValueError("Discovery count must be between 1 and development count")
-        if self.label_batch_size < 0 or not 0 <= self.threshold <= 1:
-            raise ValueError("Invalid extraction settings")
-        if not all(
-            0 < x <= 1
-            for x in (
-                self.min_discovery,
-                self.min_support,
-                self.max_constancy,
-                self.max_redundancy,
-                self.span_iou,
-            )
-        ):
-            raise ValueError("Invalid discovery thresholds")
+from ..ai.generation import GenerationClient
+from ..config import DiscoveryConfig
 
 
 def _normalize(value: str) -> str:
@@ -68,45 +36,29 @@ _SCHEMA = {
 
 
 class FieldDiscovery:
-    def __init__(self, client: httpx.Client, model: str, seed: int = 42):
-        self.client, self.model, self.seed = client, model, seed
+    def __init__(self, client: GenerationClient, seed: int = 42):
+        self.client = client
+        self.seed = seed
 
     def discover(self, text: str) -> list[str]:
-        response = self.client.post(
-            "api/chat",
-            json={
-                "model": self.model,
-                "stream": False,
-                "think": False,
-                "format": _SCHEMA,
-                "options": {
-                    "temperature": 0.1,
-                    "top_k": 50,
-                    "repeat_penalty": 1.1,
-                    "num_ctx": 8192,
-                    "num_predict": 4096,
-                    "seed": self.seed,
-                },
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": (
-                            "Extract structured information from this text.\n"
-                            "Discover the field names yourself.\n"
-                            "Only extract information supported by the text.\n"
-                            "Ignore interface elements and navigation labels.\n"
-                            'Return only JSON in the following format:\n{"fields": [{"key": "...", "value": "..."}]}\n\nText:\n'
-                            + text
-                        ),
-                    }
-                ],
+        prompt = (
+            "Extract structured information from this text.\n"
+            "Discover the field names yourself.\n"
+            "Only extract information supported by the text.\n"
+            "Ignore interface elements and navigation labels.\n"
+            'Return only JSON in the following format:\n{"fields": [{"key": "...", "value": "..."}]}\n\nText:\n'
+            + text
+        )
+        obj = self.client.generate(
+            prompt,
+            _SCHEMA,
+            options={
+                "top_k": 50,
+                "repeat_penalty": 1.1,
+                "num_predict": 4096,
+                "seed": self.seed,
             },
         )
-        response.raise_for_status()
-        result = response.json()
-        if result.get("done_reason") == "length":
-            raise ValueError("Discovery response was truncated")
-        obj = json.loads(result["message"]["content"])
         if (
             not isinstance(obj, dict)
             or set(obj) != {"fields"}
@@ -131,20 +83,20 @@ Hits = dict[str, set[tuple[int, int, int]]]
 
 
 class MetadataExtractor:
-    def __init__(self, model: Any, settings: Settings):
-        self.model, self.settings = model, settings
+    def __init__(self, model: Any, config: DiscoveryConfig):
+        self.model, self.config = model, config
 
     def extract(self, records: dict[int, str], labels: list[str]) -> Hits:
         hits: Hits = {_key(label): set() for label in labels}
         labels = list(dict.fromkeys(labels))
-        size = self.settings.label_batch_size or max(1, len(labels))
+        size = self.config.label_batch_size or max(1, len(labels))
         for record_id, text in records.items():
             for start in range(0, len(labels), size):
                 batch = labels[start : start + size]
                 result = self.model.extract_entities(
                     text,
                     batch,
-                    threshold=self.settings.threshold,
+                    threshold=self.config.threshold,
                     include_confidence=True,
                     include_spans=True,
                 )
@@ -175,7 +127,7 @@ def _metrics(
     records: dict[int, str],
     discovery: dict[str, set[int]],
     count: int,
-    settings: Settings,
+    config: DiscoveryConfig,
 ) -> dict[str, tuple[float, float, float, float, float]]:
     result = {}
     for key, spans in hits.items():
@@ -188,7 +140,7 @@ def _metrics(
         c = max(counts.values(), default=0) / len(values) if values else 0.0
         redundant = sum(
             any(
-                other != key and _overlap(span, candidate) >= settings.span_iou
+                other != key and _overlap(span, candidate) >= config.span_iou
                 for other, candidates in hits.items()
                 for candidate in candidates
             )
@@ -204,22 +156,22 @@ def _prune(
     records: dict[int, str],
     discovery: dict[str, set[int]],
     count: int,
-    settings: Settings,
+    config: DiscoveryConfig,
 ) -> Hits:
     active = dict(hits)
     for key, (d, e, c, _, _) in _metrics(
-        active, records, discovery, count, settings
+        active, records, discovery, count, config
     ).items():
         if (
-            d < settings.min_discovery
-            or e < settings.min_support
-            or c >= settings.max_constancy
+            d < config.min_discovery
+            or e < config.min_support
+            or c >= config.max_constancy
         ):
             del active[key]
     while active:
-        stats = _metrics(active, records, discovery, count, settings)
+        stats = _metrics(active, records, discovery, count, config)
         redundant = [
-            key for key, values in stats.items() if values[3] >= settings.max_redundancy
+            key for key, values in stats.items() if values[3] >= config.max_redundancy
         ]
         if not redundant:
             break
@@ -232,16 +184,16 @@ def discover_schema(
     records: dict[int, str],
     discovery: FieldDiscovery,
     extractor: MetadataExtractor,
-    settings: Settings,
+    config: DiscoveryConfig,
 ) -> list[str]:
     """Cross-apply discovered schemas, then validate and prune once more."""
     if not records:
         return []
-    ids = random.Random(settings.seed).sample(
-        list(records), min(settings.development_records, len(records))
+    ids = random.Random(config.seed).sample(
+        list(records), min(config.development_records, len(records))
     )
     development = {rid: records[rid] for rid in ids}
-    discovery_ids = ids[: settings.discovery_records]
+    discovery_ids = ids[: config.discovery_records]
     support: dict[str, set[int]] = defaultdict(set)
     schemas: dict[tuple[str, ...], None] = {}
     for rid in discovery_ids:
@@ -264,9 +216,9 @@ def discover_schema(
             ),
         )
     )
-    candidates = _prune(hits, development, support, len(discovery_ids), settings)
+    candidates = _prune(hits, development, support, len(discovery_ids), config)
     validated = extractor.extract(development, list(candidates))
-    return list(_prune(validated, development, support, len(discovery_ids), settings))
+    return list(_prune(validated, development, support, len(discovery_ids), config))
 
 
 def metadata(records: dict[int, str], hits: Hits) -> dict[int, dict[str, Any]]:

@@ -182,8 +182,8 @@ def _extract(
     store: WorkflowStore,
     emit_page: _EmitBrowserPage,
 ) -> None:
-    settings = browser.config.agent
-    discovery = RecordDiscoveryAgent(browser, client, settings.max_navigation_steps)
+    config = browser.config.agent
+    discovery = RecordDiscoveryAgent(browser, client, config.max_navigation_steps)
     records = discovery.loop()
     if not records:
         logger.info("No matching records found")
@@ -198,7 +198,7 @@ def _extract(
 
     try:
         pagination = PaginationAgent(
-            browser, client, settings.max_steps, collection
+            browser, client, config.max_steps, collection
         ).loop()
     except NavigationBudgetExhausted as exc:
         logger.warning("%s", exc)
@@ -207,15 +207,13 @@ def _extract(
         return
 
     workflow = Workflow.capture(
-        settings.start_url, cookies.attempts, discovery.attempts, collection, pagination
+        config.start_url, cookies.attempts, discovery.attempts, collection, pagination
     )
-    store.save_workflow(settings, workflow)
+    store.save_workflow(config, workflow)
     if pagination is not None and pagination.action is not None:
         logger.info("Discovered pagination action %s", pagination.action.describe()[1])
         # Discovery already opened page two.
-        for page_number, rows in pagination.iter_pages(
-            2, settings.max_pagination_pages
-        ):
+        for page_number, rows in pagination.iter_pages(2, config.max_pagination_pages):
             emit_page(browser, page_number, rows)
 
 

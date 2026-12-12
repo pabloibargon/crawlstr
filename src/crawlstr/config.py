@@ -1,4 +1,4 @@
-"""Typed settings and the single place where YAML defaults are applied."""
+"""Typed configuration and the single place where YAML defaults are applied."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +53,29 @@ class EmbeddingConfig:
 
 
 @dataclass(frozen=True)
+class GenerationConfig:
+    base_url: str = "http://localhost:11434"
+    model: str = "lfm3"
+    timeout: float = 600.0
+    context: int = 8192
+
+
+@dataclass(frozen=True)
+class DiscoveryConfig:
+    model: str = "fastino/gliner2.5-multi-v1"
+    discovery_records: int = 10
+    development_records: int = 20
+    seed: int = 42
+    min_discovery: float = 0.20
+    min_support: float = 0.75
+    max_constancy: float = 0.85
+    max_redundancy: float = 0.65
+    span_iou: float = 0.80
+    threshold: float = 0.50
+    label_batch_size: int = 0
+
+
+@dataclass(frozen=True)
 class ChunkingConfig:
     size: int = 1500
     overlap: int = 200
@@ -67,6 +90,8 @@ class Config:
     postgres: PostgresConfig = field(default_factory=PostgresConfig)
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
     chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
+    generation: GenerationConfig = field(default_factory=GenerationConfig)
+    discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
 
     @classmethod
     def load(cls, path: Path) -> "Config":
@@ -75,12 +100,19 @@ class Config:
 
     @classmethod
     def from_mapping(cls, config: dict) -> "Config":
+        embedding = EmbeddingConfig(**config.get("embedding", {}))
+        generation: dict = {
+            "base_url": embedding.base_url,
+            **config.get("generation", {}),
+        }
         return cls(
             model=ModelConfig(**config.get("llm", {})),
             agent=AgentConfig(**config.get("agent", {})),
             browser=BrowserConfig(**config.get("browser", {})),
             log_level=config.get("logging", {}).get("level", "INFO").upper(),
             postgres=PostgresConfig(**config.get("postgres", {})),
-            embedding=EmbeddingConfig(**config.get("embedding", {})),
+            embedding=embedding,
+            generation=GenerationConfig(**generation),
+            discovery=DiscoveryConfig(**config.get("discovery", {})),
             chunking=ChunkingConfig(**config.get("chunking", {})),
         )

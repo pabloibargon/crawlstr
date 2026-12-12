@@ -37,7 +37,9 @@ src/crawlstr/
     browser/aria.py              snapshot parsing and locator resolution
     browser/render.py            scoped ARIA views
     browser/collection.py        compilation of ARIA groups into reusable locators
-    decision.py                  decision HTTP client and token counts
+    ai/decision.py               decision HTTP client and token counts
+    ai/generation.py             structured JSON generation via Ollama
+    records/schema_discovery.py  field prompts, schema discovery and extraction
     records/                     record ingestion, storage, and enrichment
     records/documents.py         PDF page and DOCX text extraction
     records/ingestion.py         summary, detail, and document ingestion
@@ -76,6 +78,12 @@ Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
 | `browser.global_timeout` | Browser timeout in milliseconds |
 | `postgres.dsn` | PostgreSQL connection string |
 | `embedding.base_url`, `embedding.model` | Ollama URL and embedding model |
+| `generation.model`, `generation.timeout`, `generation.context` | Ollama generation model, timeout in seconds and context length in tokens |
+| `generation.base_url` | Defaults to `embedding.base_url`. For discovery, `OLLAMA_HOST` takes precedence. |
+| `discovery.model` | GLiNER checkpoint for metadata extraction |
+| `discovery.discovery_records`, `discovery.development_records`, `discovery.seed` | Schema sampling sizes and random seed |
+| `discovery.min_discovery`, `discovery.min_support`, `discovery.max_constancy`, `discovery.max_redundancy`, `discovery.span_iou` | Field selection thresholds |
+| `discovery.threshold`, `discovery.label_batch_size` | GLiNER confidence threshold and label batch size (0 uses all labels) |
 | `embedding.dimensions` | Embedding width used by pgvector |
 | `chunking.size`, `chunking.overlap` | Chunk length and overlap in characters |
 | `logging.level` | Application logging level |

@@ -45,6 +45,24 @@ embedding:
   dimensions: 768
   timeout: 60
 
+generation:
+  model: lfm3
+  timeout: 600
+  context: 8192
+
+discovery:
+  model: fastino/gliner2.5-multi-v1
+  discovery_records: 10
+  development_records: 20
+  seed: 42
+  min_discovery: 0.20
+  min_support: 0.75
+  max_constancy: 0.85
+  max_redundancy: 0.65
+  span_iou: 0.80
+  threshold: 0.50
+  label_batch_size: 0
+
 chunking:
   size: 1500
   overlap: 200
