@@ -1,5 +1,6 @@
 """Discover metadata schemas and populate stored record summaries."""
 
+import json
 import logging
 import os
 from collections import defaultdict
@@ -22,6 +23,52 @@ from .schema_discovery import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def select_sources(record, store, vector, config):
+    def rank(sources, limit):
+        if not sources or not limit:
+            return []
+        rows = store.connection.execute(
+            "SELECT id FROM content_chunk WHERE id = ANY(%s) "
+            "ORDER BY embedding <=> %s::vector, id LIMIT %s",
+            (list(sources), json.dumps(vector, allow_nan=False), limit),
+        ).fetchall()
+        return [sources[chunk_id] for (chunk_id,) in rows]
+
+    html, sections = {}, {}
+    for section in record["sections"]:
+        for chunk in section["chunks"]:
+            chunk_id = chunk["id"]
+            sections[chunk_id] = section
+            html[chunk_id] = {
+                "text": chunk["text"],
+                "chunk_id": chunk_id,
+                "source": {"kind": "html", "heading": section["heading"]},
+            }
+    selected = rank(html, config.agent.extraction_html_limit)
+    documents = {
+        doc["id"]: doc
+        for source in selected
+        for doc in sections[source["chunk_id"]]["documents"]
+    }
+    chunks = {
+        c["id"]: {
+            "text": c["text"],
+            "chunk_id": c["id"],
+            "source": {
+                "kind": "document",
+                "document_id": doc["id"],
+                "url": doc["url"],
+                "title": doc["title"],
+                "page_start": c["page_start"],
+                "page_end": c["page_end"],
+            },
+        }
+        for doc in documents.values()
+        for c in doc["chunks"]
+    }
+    return selected + rank(chunks, config.agent.extraction_document_limit)
 
 
 def populate_metadata(
@@ -73,51 +120,14 @@ def populate_metadata(
                 continue
             logger.info("Extracting metadata for record %s", record_id)
             record = store.get_record(record_id)
-            sources = (
-                [
-                    {
-                        "text": record["summary"],
-                        "chunk_id": None,
-                        "source": {"kind": "summary"},
-                    }
-                ]
-                if record["summary"].strip()
-                else []
-            )
-            seen_documents = set()
-            for section in record["sections"]:
-                for chunk in section["chunks"]:
-                    sources.append(
-                        {
-                            "text": chunk["text"],
-                            "chunk_id": chunk["id"],
-                            "source": {
-                                "kind": "html",
-                                "heading": section["heading"],
-                            },
-                        }
-                    )
-                for document in section["documents"]:
-                    if document["id"] in seen_documents:
-                        continue
-                    seen_documents.add(document["id"])
-                    for chunk in document["chunks"]:
-                        sources.append(
-                            {
-                                "text": chunk["text"],
-                                "chunk_id": chunk["id"],
-                                "source": {
-                                    "kind": "document",
-                                    "document_id": document["id"],
-                                    "url": document["url"],
-                                    "title": document["title"],
-                                    "page_start": chunk["page_start"],
-                                    "page_end": chunk["page_end"],
-                                },
-                            }
-                        )
             fields = values.get(record_id, {}) | {
-                entity: extract_entity(sources, entity, client, embedder)
+                entity: extract_entity(
+                    select_sources(record, store, embedder.embed([entity])[0], config),
+                    entity,
+                    client,
+                    min_found=config.agent.extraction_min_found,
+                    min_relevance=config.agent.extraction_min_relevance,
+                )
                 for entity in config.agent.extraction
             }
             with store.connection.transaction():
