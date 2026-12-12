@@ -28,8 +28,9 @@ class AgentConfig:
     max_pagination_pages: int = 20
     extraction_html_limit: int = 4
     extraction_document_limit: int = 27
-    extraction_min_found: float = 0.40
-    extraction_min_relevance: float = 0.85
+    extraction_context_limit: int = 1200
+    extraction_min_found: float = 0.39
+    extraction_min_relevance: float = 0.84
 
     def __post_init__(self):
         if not self.search_queries:

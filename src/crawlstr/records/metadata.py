@@ -127,6 +127,7 @@ def populate_metadata(
                     client,
                     min_found=config.agent.extraction_min_found,
                     min_relevance=config.agent.extraction_min_relevance,
+                    context_limit=config.agent.extraction_context_limit,
                 )
                 for entity in config.agent.extraction
             }

@@ -44,10 +44,6 @@ def block_boundaries(text: str) -> list[int]:
 
 class Chunker:
     def __init__(self, config: ChunkingConfig):
-        if config.size <= 0 or config.hard_limit < config.size:
-            raise ValueError(
-                "Chunk size must be positive and no larger than hard limit"
-            )
         self.size = config.size
         self.hard_limit = config.hard_limit
 
