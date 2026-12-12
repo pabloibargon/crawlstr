@@ -65,15 +65,13 @@ def extract_entity(sources, entity, client, min_found, min_relevance):
         logging.getLogger(__name__).info(
             "Extracted %d statements for %s", len(items), entity
         )
-        groups = [
-            dict(item, covered=[]) for item in items if item["found"] >= min_found
-        ]
-        results = filter_groups(groups, entity, client, pool, min_relevance)
         unique = {}
-        for group in results:
-            if group["span"] in unique:
-                group.pop("covered")
-                unique[group["span"]]["covered"].append(dict(group, coverage=1.0))
+        for item in items:
+            if item["span"] in unique:
+                group = unique[item["span"]]
+                group["found"] = max(group["found"], item["found"])
+                group["covered"].append(dict(item, coverage=1.0))
             else:
-                unique[group["span"]] = group
-        return list(unique.values())
+                unique[item["span"]] = dict(item, covered=[])
+        groups = [group for group in unique.values() if group["found"] >= min_found]
+        return filter_groups(groups, entity, client, pool, min_relevance)
