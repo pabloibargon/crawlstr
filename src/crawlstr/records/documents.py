@@ -20,7 +20,7 @@ def extract_document(data: bytes, format: str) -> Iterator[DocumentText]:
     stream = BytesIO(data)
     if format == "pdf":
         for number, page in enumerate(PdfReader(stream).pages, 1):
-            if text := page.extract_text().strip():
+            if text := page.extract_text().replace("\x00", "").strip():
                 yield DocumentText(text, number)
     elif format == "docx":
         blocks = []
@@ -31,7 +31,7 @@ def extract_document(data: bytes, format: str) -> Iterator[DocumentText]:
                 )
             elif block.text.strip():
                 blocks.append(block.text)
-        if text := "\n".join(blocks).strip():
+        if text := "\n".join(blocks).replace("\x00", "").strip():
             yield DocumentText(text)
     else:
         raise ValueError(f"Unsupported document format {format!r}")
