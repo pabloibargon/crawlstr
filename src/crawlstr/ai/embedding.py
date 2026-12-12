@@ -43,11 +43,19 @@ class EmbeddingModel:
 
     def _embed_batch(self, batch: list[str]) -> list[list[float]]:
         if self.config.api_key_env:
-            response = self.client.post(
-                "embeddings", json={"model": self.config.model, "input": batch}
-            )
+            model = self.config.model
+            if model == "@cf/google/embeddinggemma-2":
+                # Workers AI's OpenAI adapter drops the input this model expects.
+                response = self.client.post(f"../run/{model}", json={"input": batch})
+            else:
+                response = self.client.post(
+                    "embeddings", json={"model": model, "input": batch}
+                )
             response.raise_for_status()
-            rows = sorted(response.json()["data"], key=lambda row: row["index"])
+            payload = response.json()
+            rows = sorted(
+                payload.get("result", payload)["data"], key=lambda row: row["index"]
+            )
             return [row["embedding"] for row in rows]
 
         response = self.client.post(
