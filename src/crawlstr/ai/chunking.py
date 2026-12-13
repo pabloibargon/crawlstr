@@ -6,12 +6,12 @@ from collections.abc import Iterator
 
 from ..config import ChunkingConfig
 
-BULLET = re.compile(r"^[ \t]*(?:[•–−*\-]|\d+[.)]|[a-zA-Z][.)])\s+")
+BULLET = re.compile(r"^[ \t]*(?:[·•–−*\-]|\d+[.)]|[a-zA-Z][.)])\s+", re.MULTILINE)
 LINE_END = re.compile(r"[.!?][\"'’”)]*$")
 
 
 def block_boundaries(text: str) -> list[int]:
-    """Find logical blocks, keeping list introductions and items together."""
+    """Find logical blocks, keeping a list introduction with its first item."""
     points = [0]
     previous = ""
     offset = 0
@@ -26,7 +26,7 @@ def block_boundaries(text: str) -> list[int]:
             continue
         bullet = bool(BULLET.match(line))
         if previous:
-            if (bullet and (in_list or previous.endswith(":"))) or (
+            if (bullet and not in_list and previous.endswith(":")) or (
                 in_list and not blank and not bullet and line[0] in " \t"
             ):
                 pass
@@ -91,8 +91,9 @@ ABBREVIATION = re.compile(
 
 
 def sentence_boundaries(text: str) -> list[int]:
-    return (
+    return sorted(set(
         [0]
+        + [match.start() for match in BULLET.finditer(text)]
         + [
             match.end()
             for match in BOUNDARY.finditer(text)
@@ -101,4 +102,4 @@ def sentence_boundaries(text: str) -> list[int]:
             )
         ]
         + [len(text)]
-    )
+    ))
