@@ -15,7 +15,7 @@ PostgreSQL 17 server with pgvector available at `127.0.0.1:5432`.
 uv sync
 uv run playwright install chromium
 ollama pull embeddinggemma
-PYTHONPATH=src uv run python -m crawlstr
+PYTHONPATH=src uv run python -m crawlstr path/to/config.yml
 ```
 
 On Linux, use `uv run playwright install --with-deps chromium` if system browser
@@ -60,7 +60,23 @@ workflow that replays the learned next-page action in the same browser session.
 
 ## Configuration
 
-Edit `src/crawlstr/config.yml`. Defaults live in `src/crawlstr/config.py`.
+Provide a YAML configuration file as the command's path argument. Defaults live
+in `src/crawlstr/config.py`. For example:
+
+```yaml
+llm:
+  base_url: http://localhost:11434/v1
+  model: d1:2b
+agent:
+  start_url: https://example.com/opportunities
+  description: funding opportunities
+  record_definition: An individual opportunity to apply for funding.
+  record_exclusions: []
+browser:
+  action_interval_seconds: 3.0
+  max_retry_after_seconds: 60.0
+  global_timeout: 30000
+```
 
 | Setting | Purpose |
 | --- | --- |

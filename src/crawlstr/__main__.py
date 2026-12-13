@@ -35,8 +35,9 @@ def main() -> None:
     parser = ArgumentParser(
         description="Crawl the configured site and store records in PostgreSQL."
     )
-    parser.parse_args()
-    config = Config.load(Path(__file__).with_name("config.yml"))
+    parser.add_argument("config", type=Path, help="Path to the YAML configuration file")
+    args = parser.parse_args()
+    config = Config.load(args.config)
     _configure_logging(config.log_level)
     dsn = getenv("CRAWLSTR_POSTGRES_DSN") or config.postgres.dsn
     chunker = Chunker(config.chunking)

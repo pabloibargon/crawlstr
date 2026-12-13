@@ -11,7 +11,22 @@ from crawlstr.config import Config
 
 @pytest.fixture(scope="session")
 def app_config() -> Config:
-    return Config.load(Path(__file__).resolve().parents[1] / "src/crawlstr/config.yml")
+    return Config.from_mapping(
+        {
+            "llm": {"base_url": "http://127.0.0.1:11434/v1", "model": "d1:2b"},
+            "agent": {
+                "start_url": "https://example.com",
+                "description": "funding opportunities",
+                "record_definition": None,
+                "record_exclusions": None,
+            },
+            "browser": {
+                "action_interval_seconds": 0,
+                "max_retry_after_seconds": 60,
+                "global_timeout": 30000,
+            },
+        }
+    )
 
 
 @pytest.fixture(scope="session")
