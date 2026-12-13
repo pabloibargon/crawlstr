@@ -1,4 +1,4 @@
-"""Run Crawlstr on synthetic inputs. Each result describes one scoring unit."""
+"""Run Crawlstr on annotated database excerpts."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +11,7 @@ import numpy as np
 from crawlstr.agents.records import RecordDiscoveryAgent
 from crawlstr.ai.chunking import sentence_boundaries
 from crawlstr.browser import AgentBrowser
+from crawlstr.config import AgentConfig
 from crawlstr.records.evidence import extract_entity, extract_statements
 from crawlstr.records.schema_discovery import discover_schema, metadata
 
@@ -46,6 +47,7 @@ def result(task, row, gold, predicted, **info):
         task=task,
         id=row["id"],
         lang=row["lang"],
+        source=row.get("source"),
         gold=gold,
         predicted=predicted,
         **info,
@@ -68,6 +70,7 @@ def records(client):
     # The single-record classifier never navigates. Only stub the browser.
     agent = RecordDiscoveryAgent(Mock(spec=AgentBrowser), client, max_steps=1)
     for row in rows("records"):
+        state["url"] = row["source"]
         accepted = agent._accepts(state, row["text"])
         yield result(
             "records",
@@ -97,6 +100,7 @@ def retrieval(embedder):
                 "task": "retrieval",
                 "id": row["id"],
                 "lang": lang,
+                "source": row["source"],
                 "target_lang": row["lang"],
                 "rank": rank.index(row["id"]) + 1,
                 "top3": rank[:3],
@@ -105,7 +109,7 @@ def retrieval(embedder):
 
 def sources_for(row):
     origins = [
-        {"kind": "summary"},
+        {"kind": "html", "heading": "Eligibility"},
         {"kind": "html", "heading": "Details" if row["lang"] == "en" else "Detalles"},
         {
             "kind": "document",
@@ -160,7 +164,14 @@ def evidence(client, embedder):
         for row in rows("evidence"):
             sources = sources_for(row)
             hits = extract_statements(sources, row["entity"], client, pool)
-            groups = extract_entity(sources, row["entity"], client, embedder)
+            groups = extract_entity(
+                sources,
+                row["entity"],
+                client,
+                min_found=AgentConfig.extraction_min_found,
+                min_relevance=AgentConfig.extraction_min_relevance,
+                context_limit=AgentConfig.extraction_context_limit,
+            )
             yield from evidence_scores(
                 row,
                 [item["span"] for item in hits],
@@ -174,6 +185,12 @@ def field_key(label):
 
 
 def gold_spans(row):
+    if "gold_spans" in row:
+        for field, start, end in row["gold_spans"]:
+            if not 0 <= start < end <= len(row["text"]):
+                raise ValueError(f"{row['id']}: invalid gold offsets")
+            yield (field, start, end)
+        return
     for field, values in row["gold"].items():
         for value in values:
             if row["text"].count(value) != 1:
@@ -184,22 +201,24 @@ def gold_spans(row):
 
 def extraction(extractor, discovery=None):
     task = "discovered" if discovery else "fixed"
-    for lang in LANGS:
-        cases = [row for row in rows("metadata") if row["lang"] == lang]
+    heldout = rows("metadata")
+    development_rows = rows("discovery")
+    for source in sorted({row["source"] for row in heldout}):
+        cases = [row for row in heldout if row["source"] == source]
         records = {i: row["text"] for i, row in enumerate(cases)}
         if discovery:
             development = {
                 i: row["text"]
-                for i, row in enumerate(rows("discovery"))
-                if row["lang"] == lang
+                for i, row in enumerate(development_rows)
+                if row["source"] == source
             }
             labels = discover_schema(
                 development, discovery, extractor, extractor.config
             )
             yield result(
                 "schema",
-                {"id": lang, "lang": lang},
-                list(FIELDS),
+                {"id": source, "lang": cases[0]["lang"], "source": source},
+                sorted({field for row in cases for field in row["gold"]}),
                 [field_key(k) for k in labels],
                 labels=labels,
             )

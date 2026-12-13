@@ -63,14 +63,14 @@ def table_row(title, group, cases):
 
 def render(cases, runtime):
     lines = [
-        "# Synthetic grant benchmark",
+        "# Real-record grant benchmark",
         "",
         runtime,
         "",
         (
-            "All inputs are fictional. Scores pool predictions within each row. "
+            "Scores pool predictions within each row. "
             "Exact is the share of cases with no misses or extras, including correct empty results. "
-            "For record acceptance it equals accuracy. Each schema case covers one language."
+            "For record acceptance it equals accuracy. Each schema case covers one source."
         ),
         "",
     ]
@@ -88,6 +88,9 @@ def render(cases, runtime):
                 subset = [c for c in batch if c["lang"] == lang]
                 if subset:
                     lines.append(table_row(NAMES[task], lang.upper(), subset))
+            for source in sorted({c.get("source") for c in batch if c.get("source")}):
+                subset = [c for c in batch if c.get("source") == source]
+                lines.append(table_row(NAMES[task], source, subset))
 
     queries = [c for c in cases if c["task"] == "retrieval"]
     if queries:
@@ -106,6 +109,7 @@ def render(cases, runtime):
         for c in queries:
             key = f"{c['lang'].upper()} → {c['target_lang'].upper()}"
             directions.setdefault(key, []).append(c)
+            directions.setdefault(c["source"], []).append(c)
         for key, batch in directions.items():
             first, third, mrr = ranking(batch)
             lines.append(
@@ -115,9 +119,7 @@ def render(cases, runtime):
     if grouped["schema"]:
         lines += ["", "## Labels retained by schema discovery", ""]
         for c in grouped["schema"]:
-            lines.append(
-                f"- **{c['lang'].upper()}** {', '.join(c['labels']) or '(none)'}"
-            )
+            lines.append(f"- **{c['source']}** {', '.join(c['labels']) or '(none)'}")
 
     if grouped["fixed"] or grouped["discovered"]:
         lines.extend(["", "## Exact character spans by field", "", *headers])
