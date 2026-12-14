@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Ayudas culturales</title>
+<main>
+  <article><h2>Becas de creación</h2></article>
+  <article><h2>Ayudas a salas de teatro</h2></article>
+</main>
+<nav aria-label="Paginación">
+  <button aria-label="Página 1" disabled>1</button>
+  <button aria-label="Página 2">2</button>
+  <button aria-label="Página 3">3</button>
+</nav>
+<script>
+  const pages = [
+    ["Becas de creación", "Ayudas a salas de teatro"],
+    ["Premios de fotografía", "Residencias artísticas"],
+    ["Giras internacionales", "Ayudas a librerías"]
+  ];
+  document.querySelectorAll("button").forEach((button, index) => {
+    button.addEventListener("click", () => {
+      document.querySelectorAll("h2").forEach((heading, i) => {
+        heading.textContent = pages[index][i];
+      });
+    });
+  });
+</script>
+</html>

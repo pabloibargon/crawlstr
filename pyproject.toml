@@ -26,10 +26,19 @@ pythonpath = ["src"]
 
 [dependency-groups]
 dev = [
+    "poethepoet>=0.37,<1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "ty>=1.2.0",
 ]
+
+[tool.poe.tasks]
+lint = "ruff check ."
+format = "ruff format ."
+format-check = "ruff format --check ."
+test = "python -m pytest -q -rs"
+typecheck = "ty check"
+check = ["lint", "format-check", "typecheck", "test"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }

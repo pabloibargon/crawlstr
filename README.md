@@ -1,15 +1,10 @@
-# Browser agent
+# Agente de navegador
 
-A synchronous Python browser agent that discovers collections of records using a
-local decision model and Playwright accessibility snapshots. The package also
-provides collection locator compilation and pagination discovery and replay.
+Agente de navegador síncrono en Python que descubre colecciones de registros mediante un modelo de decisión local e instantáneas de accesibilidad de Playwright. El paquete también compila localizadores de colecciones y descubre y reproduce la paginación.
 
-## Setup
+## Preparación
 
-Use Python 3.11 or later, [uv](https://docs.astral.sh/uv/), a local decision
-server configured for the `d1:2b` model and SystemOne endpoint, and an Ollama
-server with `embeddinggemma`. The default database is `grants` in a local
-PostgreSQL 17 server with pgvector available at `127.0.0.1:5432`.
+Se necesitan Python 3.11 o posterior, [uv](https://docs.astral.sh/uv/), un servidor de decisión local configurado para el modelo `d1:2b` y el punto de acceso SystemOne, y un servidor Ollama con `embeddinggemma`. La base de datos predeterminada es `grants`, en un servidor PostgreSQL 17 local con pgvector disponible en `127.0.0.1:5432`.
 
 ```sh
 uv sync
@@ -18,50 +13,46 @@ ollama pull embeddinggemma
 PYTHONPATH=src uv run python -m crawlstr path/to/config.yml
 ```
 
-On Linux, use `uv run playwright install --with-deps chromium` if system browser
-libraries are missing. The program creates the tables and writes each emitted
-record to PostgreSQL. Set `CRAWLSTR_POSTGRES_DSN` to override the DSN in the
-configuration file. The database role needs permission to create the tables
-and enable the vector extension if it is absent.
+En Linux, utiliza `uv run playwright install --with-deps chromium` si faltan bibliotecas del navegador. El programa crea las tablas y escribe en PostgreSQL cada registro emitido. Define `CRAWLSTR_POSTGRES_DSN` para sustituir el DSN del archivo de configuración. El rol de la base de datos necesita permiso para crear las tablas y habilitar la extensión vector si aún no está instalada.
 
-## Architecture
+## Pruebas y calidad
+
+Ejecuta `uv run --locked poe check` desde la raíz de Crawlstr para comprobar las reglas de Ruff, el formato, los tipos con ty y las pruebas con pytest. Cada paso también está disponible por separado mediante `uv run poe lint`, `uv run poe format-check`, `uv run poe typecheck` y `uv run poe test`. Utiliza `uv run poe format` para aplicar el formato.
+
+Las pruebas utilizan páginas HTML locales y ejemplos de convocatorias públicas. Los casos que necesitan servicios externos se omiten cuando falta la dependencia. Instala Chromium con `uv run playwright install chromium`. Puedes seleccionar el modelo de decisión mediante `CRAWLSTR_TEST_MODEL` y la base PostgreSQL con pgvector mediante `CRAWLSTR_TEST_DSN`. Las pruebas de almacenamiento revierten la transacción al terminar.
+
+## Arquitectura
 
 ```text
 src/crawlstr/
-    __main__.py                  crawl and database entry point
-    agents/navigation.py         action selection, history and step budget
-    agents/cookies.py            cookie consent
-    agents/records.py            record group selection and validation
-    agents/pagination.py         next-page discovery and replay
-    browser/session.py           Playwright lifetime, throttling and DOM settling
-    browser/aria.py              snapshot parsing and locator resolution
-    browser/render.py            scoped ARIA views
-    browser/collection.py        compilation of ARIA groups into reusable locators
-    ai/decision.py               decision HTTP client and token counts
-    ai/generation.py             structured JSON generation via Ollama
-    records/schema_discovery.py  field prompts, schema discovery and extraction
-    records/                     record ingestion, storage, and enrichment
-    records/documents.py         PDF page and DOCX text extraction
-    records/ingestion.py         summary, detail, and document ingestion
-    records/postgres.py          record writes and hierarchical reads
-    records/pages.py             HTML detail sections and document references
-    records/metadata.py          metadata discovery and persistence
-    records/evidence.py          evidence extraction, compression, and filtering
+    __main__.py                  punto de entrada para rastreo y base de datos
+    agents/navigation.py         selección de acciones, historial y límite de pasos
+    agents/cookies.py            consentimiento de cookies
+    agents/records.py            selección y validación de grupos de registros
+    agents/pagination.py         descubrimiento y reproducción de la página siguiente
+    browser/session.py           ciclo de vida de Playwright, pausas y estabilización del DOM
+    browser/aria.py              análisis de instantáneas y resolución de localizadores
+    browser/render.py            vistas ARIA acotadas
+    browser/collection.py        compilación de grupos ARIA en localizadores reutilizables
+    ai/decision.py               cliente HTTP de decisión y recuento de tokens
+    ai/generation.py             generación de JSON estructurado mediante Ollama
+    records/schema_discovery.py  instrucciones de campos, descubrimiento y extracción
+    records/                     ingesta, almacenamiento y enriquecimiento de registros
+    records/documents.py         extracción de texto de páginas PDF y documentos DOCX
+    records/ingestion.py         ingesta de resúmenes, fichas y documentos
+    records/postgres.py          escritura de registros y lectura jerárquica
+    records/pages.py             secciones HTML de las fichas y referencias a documentos
+    records/metadata.py          descubrimiento y persistencia de metadatos
+    records/evidence.py          extracción, compresión y filtrado de evidencias
 ```
 
-`NavigationAgent.loop()` checks for a result before selecting an action and
-records each attempted action and its outcome. Record discovery groups sibling
-ARIA items and uses the decision model to validate a sample from the group.
+`NavigationAgent.loop()` comprueba si existe un resultado antes de seleccionar una acción y registra cada intento y su resultado. El descubrimiento de registros agrupa elementos ARIA hermanos y utiliza el modelo de decisión para validar una muestra del grupo.
 
-Collection compilation takes the original ARIA snapshot and the selected items.
-It accepts a locator only when it matches the original members in order.
-`PaginationAgent` takes the compiled collection locator and can return a
-workflow that replays the learned next-page action in the same browser session.
+La compilación de la colección recibe la instantánea ARIA original y los elementos seleccionados. Solo acepta un localizador cuando recupera los miembros originales en el mismo orden. `PaginationAgent` recibe el localizador compilado de la colección y puede devolver un recorrido que reproduce la acción aprendida para avanzar a la página siguiente en la misma sesión del navegador.
 
-## Configuration
+## Configuración
 
-Provide a YAML configuration file as the command's path argument. Defaults live
-in `src/crawlstr/config.py`. For example:
+Proporciona un archivo YAML como argumento de ruta del comando. Los valores predeterminados están en `src/crawlstr/config.py`. Por ejemplo:
 
 ```yaml
 llm:
@@ -78,42 +69,35 @@ browser:
   global_timeout: 30000
 ```
 
-| Setting | Purpose |
+| Parámetro | Función |
 | --- | --- |
-| `llm.base_url`, `llm.model` | Decision server URL and model name |
-| `llm.api_key_env` | Optional environment variable containing the decision API bearer key |
-| `llm.timeout` | HTTP request timeout in seconds |
-| `agent.start_url` | Starting website |
-| `agent.description` | Target information type |
-| `agent.extraction` | Metadata properties to extract from record content |
-| `agent.record_definition`, `agent.record_exclusions` | Semantic acceptance criteria |
-| `agent.search_queries` | Queries the navigation agent may submit |
-| `agent.max_steps` | Step budget for a cookie or next-page discovery |
-| `agent.max_navigation_steps` | Navigation step budget before finding a listing |
-| `browser.action_interval_seconds` | Minimum interval between browser interactions |
-| `browser.global_timeout` | Browser timeout in milliseconds |
-| `postgres.dsn` | PostgreSQL connection string |
-| `embedding.base_url`, `embedding.model` | Embedding endpoint and model (Ollama by default) |
-| `generation.model`, `generation.timeout`, `generation.context` | Ollama generation model, timeout in seconds and context length in tokens |
-| `generation.base_url` | Defaults to `embedding.base_url` for Ollama embeddings, otherwise `http://localhost:11434`. For discovery, `OLLAMA_HOST` takes precedence. |
-| `discovery.model` | GLiNER checkpoint for metadata extraction |
-| `discovery.discovery_records`, `discovery.development_records`, `discovery.seed` | Schema sampling sizes and random seed |
-| `discovery.min_discovery`, `discovery.min_support`, `discovery.max_constancy`, `discovery.max_redundancy`, `discovery.span_iou` | Field selection thresholds |
-| `discovery.threshold`, `discovery.label_batch_size` | GLiNER confidence threshold and label batch size (0 uses all labels) |
-| `embedding.dimensions` | Embedding width used by pgvector |
-| `chunking.size`, `chunking.overlap` | Chunk length and overlap in characters |
-| `logging.level` | Application logging level |
+| `llm.base_url`, `llm.model` | Dirección del servidor de decisión y nombre del modelo |
+| `llm.api_key_env` | Variable de entorno opcional que contiene la clave bearer de la API de decisión |
+| `llm.timeout` | Tiempo máximo de espera de solicitudes HTTP, en segundos |
+| `agent.start_url` | Sitio web de inicio |
+| `agent.description` | Tipo de información buscada |
+| `agent.extraction` | Propiedades de metadatos que se extraen del contenido de los registros |
+| `agent.record_definition`, `agent.record_exclusions` | Criterios semánticos de aceptación |
+| `agent.search_queries` | Consultas que puede enviar el agente de navegación |
+| `agent.max_steps` | Límite de pasos para el descubrimiento de cookies o de la página siguiente |
+| `agent.max_navigation_steps` | Límite de pasos de navegación antes de encontrar un listado |
+| `browser.action_interval_seconds` | Intervalo mínimo entre interacciones con el navegador |
+| `browser.global_timeout` | Tiempo máximo de espera del navegador, en milisegundos |
+| `postgres.dsn` | Cadena de conexión a PostgreSQL |
+| `embedding.base_url`, `embedding.model` | Punto de acceso y modelo de representaciones vectoriales, Ollama por defecto |
+| `generation.model`, `generation.timeout`, `generation.context` | Modelo de generación Ollama, tiempo máximo en segundos y longitud del contexto en tokens |
+| `generation.base_url` | Por defecto usa `embedding.base_url` para representaciones de Ollama y, en otro caso, `http://localhost:11434`. Para el descubrimiento tiene prioridad `OLLAMA_HOST`. |
+| `discovery.model` | Punto de control GLiNER para extraer metadatos |
+| `discovery.discovery_records`, `discovery.development_records`, `discovery.seed` | Tamaños de las muestras para el esquema y semilla aleatoria |
+| `discovery.min_discovery`, `discovery.min_support`, `discovery.max_constancy`, `discovery.max_redundancy`, `discovery.span_iou` | Umbrales de selección de campos |
+| `discovery.threshold`, `discovery.label_batch_size` | Umbral de confianza GLiNER y tamaño del lote de etiquetas. El valor 0 usa todas las etiquetas. |
+| `embedding.dimensions` | Dimensión de los vectores utilizados por pgvector |
+| `chunking.size`, `chunking.overlap` | Longitud y solapamiento de los fragmentos en caracteres |
+| `logging.level` | Nivel de registro de la aplicación |
 
-For Liquid's hosted SystemOne API, set `llm.base_url` to
-`https://api.liquid.ai/decisions/v1`, `llm.model` to `d1.2`, and
-`llm.api_key_env` to `LIQUID_API_KEY`. Export the key in that environment
-variable before starting the application. Hosted requests use the existing
-conservative byte estimate for history limits. Embeddings and ontology discovery
-are configured separately.
+Para la API SystemOne alojada de Liquid, establece `llm.base_url` en `https://api.liquid.ai/decisions/v1`, `llm.model` en `d1.2` y `llm.api_key_env` en `LIQUID_API_KEY`. Exporta la clave en esa variable de entorno antes de iniciar la aplicación. Las solicitudes al servicio alojado utilizan la estimación conservadora de bytes existente para los límites del historial. Las representaciones y el descubrimiento de la ontología se configuran por separado.
 
-For Cloudflare Workers AI, replace the embedding settings below with your account
-ID in the URL and export your token as `CLOUDFLARE_API_TOKEN`. Setting
-`embedding.api_key_env` selects the OpenAI-compatible embeddings API.
+Para Cloudflare Workers AI, sustituye la configuración de representaciones siguiente por el identificador de tu cuenta en la dirección y exporta el token como `CLOUDFLARE_API_TOKEN`. La opción `embedding.api_key_env` selecciona la API de representaciones compatible con OpenAI.
 
 ```yaml
 embedding:
@@ -123,29 +107,16 @@ embedding:
   api_key_env: CLOUDFLARE_API_TOKEN
 ```
 
-Each listing summary gets one embedding. Detail sections and document text are
-split into overlapping chunks, with PDF page numbers retained. Documents are
-deduplicated by SHA-256 digest. If you change the embedding model, rebuild the
-embeddings together so stored vectors share the same model and dimensions.
+Cada resumen del listado recibe una representación vectorial. Las secciones de las fichas y el texto de los documentos se dividen en fragmentos solapados y se conservan los números de página de los PDF. Los documentos se deduplican mediante su huella SHA-256. Si cambias el modelo de representaciones, reconstruye todos los vectores para que los almacenados compartan modelo y dimensiones.
 
-## Maintenance boundaries
+## Criterios de mantenimiento
 
-- Keep model instructions in the agent that uses them. Avoid site names and
-  domain-specific rules in the browser implementation; configure the record
-  definition and search queries instead.
-- Preserve locator membership, stable identity and transition checks when
-  refactoring. A successful click alone is not evidence of successful pagination.
-- Keep the compiled locator as a Playwright locator rather than converting it
-  into a guessed CSS representation. The browser may resolve it on a new document.
-- Keep DOM scripts under `browser/js/` and run reads through its shared evaluator.
-- Prefer small, focused changes. Use debug logs and realistic listings to
-  distinguish discovery failures from browser interaction and compilation failures.
+- Mantén las instrucciones de cada modelo en el agente que las utiliza. Evita nombres de sitios y reglas de dominio en la implementación del navegador. Configura la definición de registro y las consultas de búsqueda.
+- Conserva las comprobaciones de pertenencia del localizador, identidad estable y transición durante las refactorizaciones. Un clic correcto no demuestra por sí solo que la paginación haya avanzado.
+- Mantén el localizador compilado como localizador de Playwright. El navegador puede resolverlo en un documento nuevo.
+- Mantén los scripts DOM en `browser/js/` y ejecuta las lecturas mediante su evaluador compartido.
+- Prefiere cambios pequeños y concretos. Utiliza registros de depuración y listados realistas para distinguir fallos de descubrimiento, interacción con el navegador y compilación.
 
-After crawling, the ontology pipeline discovers source-specific fields from
-summaries and populates `records.metadata` using Ollama and GLiNER on CPU. The
-nullable JSON object maps field names to lists of values and their summary
-offsets, or null where a field was not found. Updating a record clears its metadata until extraction runs again. The pipeline checks that summaries have
-not changed during extraction before updating the source in a transaction.
+Después del rastreo, el proceso de ontología descubre campos específicos de cada fuente a partir de los resúmenes y completa `records.metadata` mediante Ollama y GLiNER en CPU. El objeto JSON, que admite el valor nulo, relaciona nombres de campos con listas de valores y sus posiciones en el resumen, o con null cuando no se ha encontrado un campo. Al actualizar un registro se borran sus metadatos hasta que vuelva a ejecutarse la extracción. Antes de actualizar la fuente en una transacción, el proceso comprueba que los resúmenes no hayan cambiado durante la extracción.
 
-Configure `agent.extraction` in `config.yml` with entity names such as `Eligibility conditions` to extract evidence into metadata under those names. Extraction uses the configured decision and embedding models, including summary, page, and linked document evidence.
-
+Configura `agent.extraction` en `config.yml` con nombres de entidades como `Eligibility conditions` para extraer evidencias en los metadatos bajo esos nombres. La extracción utiliza los modelos de decisión y de representaciones configurados e incluye evidencias del resumen, la ficha y los documentos enlazados.
