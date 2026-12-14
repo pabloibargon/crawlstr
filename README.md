@@ -120,3 +120,7 @@ Cada resumen del listado recibe una representación vectorial. Las secciones de 
 Después del rastreo, el proceso de ontología descubre campos específicos de cada fuente a partir de los resúmenes y completa `records.metadata` mediante Ollama y GLiNER en CPU. El objeto JSON, que admite el valor nulo, relaciona nombres de campos con listas de valores y sus posiciones en el resumen, o con null cuando no se ha encontrado un campo. Al actualizar un registro se borran sus metadatos hasta que vuelva a ejecutarse la extracción. Antes de actualizar la fuente en una transacción, el proceso comprueba que los resúmenes no hayan cambiado durante la extracción.
 
 Configura `agent.extraction` en `config.yml` con nombres de entidades como `Eligibility conditions` para extraer evidencias en los metadatos bajo esos nombres. La extracción utiliza los modelos de decisión y de representaciones configurados e incluye evidencias del resumen, la ficha y los documentos enlazados.
+
+## Evaluación de la memoria
+
+Los bancos de evaluación y sus resultados se mantienen en el repositorio principal, dentro de `evaluation/crawlstr/benchmark/`. Consulta allí las instrucciones de ejecución.
