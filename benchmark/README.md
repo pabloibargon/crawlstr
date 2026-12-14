@@ -1,16 +1,10 @@
-# Crawlstr benchmark
+# Evaluación de Crawlstr
 
-This benchmark evaluates Crawlstr against manually annotated excerpts from real
-records in the `grants` database. The original frozen datasets cover BDNS, UKRI and
-Wellcome equally; the EU portal had no stored records when these were sampled.
-Each case records its source URL and database record ID. The excerpts and gold
-labels were reviewed independently of Crawlstr's extracted metadata.
+La evaluación ampliada utiliza fragmentos congelados de la base de datos de convocatorias con las direcciones de las fuentes y los identificadores de registro. Las adiciones son anotaciones preparadas con ayuda de IA a partir del texto de origen, sin utilizar los campos extraídos ni las predicciones como etiquetas. El autor de la memoria revisó las etiquetas. Ejecuta `python3 docs/analysis/check_benchmarks.py` desde el repositorio principal para comprobar las referencias, la coherencia de los intervalos y la separación de los conjuntos.
 
-## Run
+## Ejecución
 
-From `crawlstr/`, run `uv sync`, start Ollama with SystemOne support, and make
-`d1:2b`, `embeddinggemma` and `lfm3` available. The metadata tasks also need the
-`fastino/gliner2.5-multi-v1` checkpoint in the Hugging Face cache.
+Desde `crawlstr/`, ejecuta `uv sync`, inicia Ollama con soporte SystemOne y asegúrate de que están disponibles `d1:2b`, `embeddinggemma` y `lfm3`. Las tareas de metadatos también necesitan el punto de control `fastino/gliner2.5-multi-v1` en la caché de Hugging Face.
 
 ```sh
 uv run python -m benchmark.run
@@ -18,40 +12,21 @@ uv run python -m benchmark.run --tasks records evidence
 uv run python -m benchmark.run --tasks fixed boundaries
 ```
 
-Results are written to `benchmark/latest/REPORT.md` and `predictions.jsonl`.
-Use `--output PATH` to change the output directory and `--ollama URL` to select
-another Ollama server. Rescore saved predictions with
-`uv run python -m benchmark.report benchmark/latest/predictions.jsonl`.
-No database access is needed to run the frozen datasets.
+Los resultados se escriben en `benchmark/latest/REPORT.md` y `predictions.jsonl`. Utiliza `--output PATH` para cambiar el directorio de salida y `--ollama URL` para seleccionar otro servidor Ollama. Recalcula las puntuaciones de predicciones guardadas con `uv run python -m benchmark.report benchmark/latest/predictions.jsonl`. Los conjuntos congelados no necesitan acceso a la base de datos.
 
-## Tasks and annotations
+## Tareas y anotaciones
 
-| Task | Dataset | Annotation and score |
+| Tarea | Conjunto de datos | Anotación y puntuación |
 |---|---|---|
-| `records` | 18 actual summaries and page excerpts: 3 positives and 3 negatives per source | Accept individual funding opportunities; reject funded awards, organisations and other non-opportunity content. Report accuracy and positive-class precision, recall and F1. |
-| `boundaries` | 12 evidence excerpts, 4 per source | Compare sentence boundaries with the manually separated segments. |
-| `retrieval` | 12 real summaries, 6 BDNS and 3 each from UKRI and Wellcome, with an English and Spanish query each | Each manually written query has one target record. Report recall@1, recall@3 and mean reciprocal rank. |
-| `evidence` | 12 page excerpts, 4 per source, including one negative per source | Extract eligibility evidence. Gold lists sentence indices grouped by equivalent fact; scores cover raw statements, facts and final evidence. |
-| `fixed` | 9 summaries, 3 per source | Extract five fixed fields and score exact Unicode character spans. Missing fields are annotated as empty. |
-| `discovered` | 9 separate development summaries, 3 per source, plus the same 9 held-out summaries | Discover a schema separately for each source and score its fields and held-out spans. Development and held-out record IDs do not overlap. |
+| `records` | 36 resúmenes y fragmentos, 18 positivos y 18 negativos que incluyen bloques administrativos de fechas | Aceptar oportunidades individuales y rechazar concesiones, organizaciones y otros contenidos que no son oportunidades. Se informa de la exactitud y de la precisión, exhaustividad y F1 de la clase positiva. |
+| `boundaries` | 24 fragmentos de evidencias | Comparar los límites de oración con los segmentos anotados. |
+| `retrieval` | 24 resúmenes reales, 12 de BDNS, 9 de UKRI y 3 de Wellcome, cada uno con una consulta en inglés y otra en castellano | Cada consulta tiene un registro objetivo. Se informa de recall@1, recall@3 y rango recíproco medio. |
+| `evidence` | 24 fragmentos, incluidos 8 negativos | Extraer evidencias de elegibilidad. La referencia enumera los índices de oración agrupados por hecho equivalente. Se puntúan los enunciados iniciales, los hechos y las evidencias finales. |
+| `fixed` | 21 resúmenes, 9 de BDNS, 9 de UKRI y 3 de Wellcome | Extraer cinco campos fijos y puntuar los intervalos exactos de caracteres Unicode. Los campos ausentes se anotan como vacíos. |
+| `discovered` | 9 resúmenes de desarrollo separados, 3 por fuente, y los mismos 21 resúmenes reservados para prueba | Descubrir un esquema por fuente y puntuar sus campos y los intervalos del conjunto de prueba. Los identificadores de desarrollo y prueba no se solapan. |
 
-Metadata annotations use half-open `gold_spans` offsets into the original
-summary, which disambiguate repeated values. Titles, applicants, total call
-budgets, deadlines and funding rates are labelled only where explicitly
-present. The field aliases in `tasks.py` map English and Spanish labels for
-scoring. Evidence excerpts preserve captured text and identify their original
-record and chunk in the case ID. Separate segments are joined with spaces for
-inference; `facts` use zero-based segment indices, with alternatives grouped
-together. One-to-one matching penalises extra and missed outputs.
+Las anotaciones de metadatos utilizan intervalos semiabiertos `gold_spans` sobre el resumen original, que permiten distinguir valores repetidos. Los títulos, solicitantes, presupuestos totales, plazos e intensidades de ayuda se anotan solo cuando aparecen explícitamente. Los alias de campos de `tasks.py` relacionan etiquetas inglesas y españolas para la puntuación. Los fragmentos conservan el texto capturado e identifican el registro original y el fragmento o segmento del resumen mediante el identificador de caso. Para la inferencia, los segmentos se unen con espacios. `facts` utiliza índices de segmento que comienzan en cero y agrupa las alternativas equivalentes. La correspondencia uno a uno penaliza tanto las salidas adicionales como las omitidas.
 
-The report shows pooled and per-source results as well as language breakdowns;
-source and language are confounded in this sample. Its size, manually selected
-excerpts, and single-target retrieval judgments make it useful for regression
-checks, not a population-wide estimate. It does not measure live browsing,
-complete-document evidence recall, or funding eligibility decisions. Archived
-synthetic baseline results were removed because they do not score this dataset.
+El informe presenta resultados agregados, por fuente y por lengua. En esta muestra, la fuente y el idioma varían conjuntamente. Su tamaño, la selección manual de fragmentos y la anotación de un único objetivo por consulta permiten usarla para pruebas de regresión, pero no para estimar resultados sobre toda la población. No mide la navegación en directo, la exhaustividad de evidencias en documentos completos ni las decisiones de elegibilidad. Se eliminaron resultados sintéticos archivados porque no evalúan este conjunto.
 
-The retrieval dataset also includes three additional Spanish BDNS summaries from
-the database, with manually written queries in both languages (12 targets total).
-This makes the source distribution unbalanced; retrieval scores remain
-single-target diagnostics rather than complete relevance judgments.
+La ampliación incluye alternativas próximas, como astronomía solar y extrasolar o dos líneas de eficiencia energética de IA. Para comparaciones emparejadas con BM25, pasa las predicciones guardadas a `docs/analysis/lexical.py` en el repositorio principal. El remuestreo estratificado selecciona registros dentro de cada fuente, manteniendo emparejadas las dos lenguas y ambos métodos, y conserva fijo el conjunto de candidatas.

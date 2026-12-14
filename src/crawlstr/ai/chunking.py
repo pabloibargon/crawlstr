@@ -91,15 +91,17 @@ ABBREVIATION = re.compile(
 
 
 def sentence_boundaries(text: str) -> list[int]:
-    return sorted(set(
-        [0]
-        + [match.start() for match in BULLET.finditer(text)]
-        + [
-            match.end()
-            for match in BOUNDARY.finditer(text)
-            if not ABBREVIATION.search(
-                text[max(0, match.start() - 32) : match.start() + 1]
-            )
-        ]
-        + [len(text)]
-    ))
+    return sorted(
+        set(
+            [0]
+            + [match.start() for match in BULLET.finditer(text)]
+            + [
+                match.end()
+                for match in BOUNDARY.finditer(text)
+                if not ABBREVIATION.search(
+                    text[max(0, match.start() - 32) : match.start() + 1]
+                )
+            ]
+            + [len(text)]
+        )
+    )

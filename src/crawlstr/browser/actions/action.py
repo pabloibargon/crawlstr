@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Self
 
 from playwright.sync_api import Locator
 
@@ -29,7 +29,7 @@ class Action(ABC):
         pass
 
     @classmethod
-    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Action]:
+    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Self]:
         return [cls(session=session)]
 
 
@@ -45,7 +45,7 @@ class TransitiveAction(Action, ABC):
         return False
 
     @classmethod
-    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Action]:
+    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Self]:
         result = []
         for reference, (aria_item, locator) in session.aria_snapshot.references.items():
             if cls.is_target_item(aria_item):

@@ -46,15 +46,19 @@ class PostgresStore:
     @contextmanager
     def open(cls, dsn: str, dimensions: int) -> Generator["PostgresStore", None, None]:
         with psycopg.connect(dsn, autocommit=True) as connection:
-            schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-            with connection.transaction():
-                # The SQL template is shipped with this module.
-                connection.execute(
-                    sql.SQL(cast(LiteralString, schema)).format(
-                        dimensions=sql.Literal(dimensions)
-                    )
+            store = cls(connection)
+            store.initialize_schema(dimensions)
+            yield store
+
+    def initialize_schema(self, dimensions: int) -> None:
+        schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+        with self.connection.transaction():
+            # The SQL template is shipped with this module.
+            self.connection.execute(
+                sql.SQL(cast(LiteralString, schema)).format(
+                    dimensions=sql.Literal(dimensions)
                 )
-            yield cls(connection)
+            )
 
     def has_document(self, digest: str) -> bool:
         row = self.connection.execute(

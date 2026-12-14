@@ -4,41 +4,74 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from itertools import chain
 from pathlib import Path
-from unittest.mock import Mock
 
 import numpy as np
 
-from crawlstr.agents.records import RecordDiscoveryAgent
+from crawlstr.agents.records import accepts_record
 from crawlstr.ai.chunking import sentence_boundaries
-from crawlstr.browser import AgentBrowser
 from crawlstr.config import AgentConfig
 from crawlstr.records.evidence import extract_entity, extract_statements
 from crawlstr.records.schema_discovery import discover_schema, metadata
 
 ROOT = Path(__file__).resolve().parent
-LANGS = ("en", "es")
+DATA = ROOT / "data"
+LANGS = ("en", "es", "ca", "eu")
 # First alias is the fixed English prompt. Only scoring uses the alias mapping.
 FIELDS = {
-    "title": ("call title", "title", "título de la convocatoria", "título"),
-    "deadline": ("application deadline", "deadline", "plazo", "fecha límite"),
-    "budget": ("total budget", "budget", "presupuesto", "presupuesto total"),
+    "title": (
+        "call title",
+        "title",
+        "título de la convocatoria",
+        "título",
+        "títol",
+        "títol de la convocatòria",
+        "izenburua",
+        "deialdiaren izenburua",
+    ),
+    "deadline": (
+        "application deadline",
+        "deadline",
+        "plazo",
+        "fecha límite",
+        "termini",
+        "data límit",
+        "epea",
+        "azken eguna",
+    ),
+    "budget": (
+        "total budget",
+        "budget",
+        "presupuesto",
+        "presupuesto total",
+        "pressupost",
+        "pressupost total",
+        "aurrekontua",
+        "aurrekontu osoa",
+    ),
     "applicants": (
         "eligible applicants",
         "beneficiaries",
         "beneficiarios",
         "solicitantes",
+        "beneficiaris",
+        "sol·licitants",
+        "onuradunak",
+        "eskatzaileak",
     ),
     "rate": (
         "funding rate",
         "aid intensity",
         "intensidad de ayuda",
         "porcentaje de ayuda",
+        "intensitat de l’ajut",
+        "percentatge d’ajut",
+        "laguntzaren intentsitatea",
     ),
 }
 
 
-def rows(name):
-    lines = (ROOT / "data" / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
+def rows(name, data=DATA):
+    lines = (data / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
     return [json.loads(line) for line in lines]
 
 
@@ -54,7 +87,7 @@ def result(task, row, gold, predicted, **info):
     )
 
 
-def records(client):
+def records(client, data=DATA):
     state = {
         "url": "https://grants.example/list",
         "record_definition": "An individual opportunity to apply for funding, such as a grant, fellowship or call for proposals.",
@@ -67,11 +100,9 @@ def records(client):
             "Application guidance",
         ],
     }
-    # The single-record classifier never navigates. Only stub the browser.
-    agent = RecordDiscoveryAgent(Mock(spec=AgentBrowser), client, max_steps=1)
-    for row in rows("records"):
+    for row in rows("records", data):
         state["url"] = row["source"]
-        accepted = agent._accepts(state, row["text"])
+        accepted = accepts_record(client, state, row["text"])
         yield result(
             "records",
             row,
@@ -80,8 +111,8 @@ def records(client):
         )
 
 
-def retrieval(embedder):
-    corpus = rows("retrieval")
+def retrieval(embedder, data=DATA):
+    corpus = rows("retrieval", data)
     ids = [row["id"] for row in corpus]
 
     def unit(texts):
@@ -92,7 +123,7 @@ def retrieval(embedder):
         return vectors / norms
 
     documents = unit([row["text"] for row in corpus])
-    for lang in LANGS:
+    for lang in corpus[0]["queries"]:
         queries = unit([row["queries"][lang] for row in corpus])
         for row, scores in zip(corpus, queries @ documents.T, strict=True):
             rank = [ids[i] for i in np.argsort(-scores, kind="stable")]
@@ -126,8 +157,8 @@ def sources_for(row):
     ]
 
 
-def boundaries():
-    for row in rows("evidence"):
+def boundaries(data=DATA):
+    for row in rows("evidence", data):
         gold, predicted = [], []
         for i, sentences in enumerate(row["sources"]):
             text = " ".join(sentences)
@@ -159,9 +190,9 @@ def evidence_scores(row, raw, final):
         )
 
 
-def evidence(client, embedder):
+def evidence(client, embedder, data=DATA):
     with ThreadPoolExecutor(max_workers=8) as pool:
-        for row in rows("evidence"):
+        for row in rows("evidence", data):
             sources = sources_for(row)
             hits = extract_statements(sources, row["entity"], client, pool)
             groups = extract_entity(
@@ -199,10 +230,10 @@ def gold_spans(row):
             yield (field, start, start + len(value))
 
 
-def extraction(extractor, discovery=None):
+def extraction(extractor, discovery=None, data=DATA):
     task = "discovered" if discovery else "fixed"
-    heldout = rows("metadata")
-    development_rows = rows("discovery")
+    heldout = rows("metadata", data)
+    development_rows = rows("discovery", data)
     for source in sorted({row["source"] for row in heldout}):
         cases = [row for row in heldout if row["source"] == source]
         records = {i: row["text"] for i, row in enumerate(cases)}

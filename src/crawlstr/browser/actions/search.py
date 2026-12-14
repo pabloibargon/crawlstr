@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from playwright.sync_api import Error
 
 from ..aria import AriaItem
-from .action import Action, ActionException, TransitiveAction
+from .action import ActionException, TransitiveAction
 
 if TYPE_CHECKING:
     from ..session import AgentBrowser
@@ -42,7 +42,7 @@ class SearchAction(TransitiveAction):
             raise ActionException("The search field could not be used.") from exc
 
     @classmethod
-    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Action]:
+    def from_context(cls, session: AgentBrowser, **kwargs) -> list[Self]:
         result = []
         for reference, (aria_item, locator) in session.aria_snapshot.references.items():
             if cls.is_target_item(aria_item):
