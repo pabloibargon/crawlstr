@@ -1,58 +1,21 @@
-# Agente de navegador
+# Crawlstr
 
-Agente de navegador síncrono en Python que descubre colecciones de registros mediante un modelo de decisión local e instantáneas de accesibilidad de Playwright. El paquete también compila localizadores de colecciones y descubre y reproduce la paginación.
+Crawlstr recorre sitios web y guarda sus fichas en PostgreSQL. Si buscas convocatorias de financiación, por ejemplo, puedes describir qué cuenta como convocatoria y excluir noticias o ayudas ya concedidas. Crawlstr busca el listado, sigue la paginación y recoge el texto de cada ficha y de sus documentos.
 
-## Preparación
+## Primer rastreo
 
-Se necesitan Python 3.11 o posterior, [uv](https://docs.astral.sh/uv/), un servidor de decisión local configurado para el modelo `d1:2b` y el punto de acceso SystemOne, y un servidor Ollama con `embeddinggemma`. La base de datos predeterminada es `grants`, en un servidor PostgreSQL 17 local con pgvector disponible en `127.0.0.1:5432`.
+Necesitas Python 3.11 o posterior, [uv](https://docs.astral.sh/uv/), un servidor de decisión compatible con SystemOne con el modelo `d1:2b` y Ollama para los vectores y la generación de texto. Por defecto, Crawlstr se conecta a la base `grants` en `127.0.0.1:5432`. El usuario de PostgreSQL 17 necesita permisos para crear tablas y habilitar pgvector si aún no está instalado.
 
 ```sh
 uv sync
 uv run playwright install chromium
 ollama pull embeddinggemma
-PYTHONPATH=src uv run python -m crawlstr path/to/config.yml
+ollama pull lfm3
 ```
 
-En Linux, utiliza `uv run playwright install --with-deps chromium` si faltan bibliotecas del navegador. El programa crea las tablas y escribe en PostgreSQL cada registro emitido. Define `CRAWLSTR_POSTGRES_DSN` para sustituir el DSN del archivo de configuración. El rol de la base de datos necesita permiso para crear las tablas y habilitar la extensión vector si aún no está instalada.
+En Linux, si faltan bibliotecas del navegador, puedes instalar Chromium con `uv run playwright install --with-deps chromium`.
 
-## Pruebas y calidad
-
-Ejecuta `uv run --locked poe check` desde la raíz de Crawlstr para comprobar las reglas de Ruff, el formato, los tipos con ty y las pruebas con pytest. Cada paso también está disponible por separado mediante `uv run poe lint`, `uv run poe format-check`, `uv run poe typecheck` y `uv run poe test`. Utiliza `uv run poe format` para aplicar el formato.
-
-Las pruebas utilizan páginas HTML locales y ejemplos de convocatorias públicas. Los casos que necesitan servicios externos se omiten cuando falta la dependencia. Instala Chromium con `uv run playwright install chromium`. Puedes seleccionar el modelo de decisión mediante `CRAWLSTR_TEST_MODEL` y la base PostgreSQL con pgvector mediante `CRAWLSTR_TEST_DSN`. Las pruebas de almacenamiento revierten la transacción al terminar.
-
-## Arquitectura
-
-```text
-src/crawlstr/
-    __main__.py                  punto de entrada para rastreo y base de datos
-    agents/navigation.py         selección de acciones, historial y límite de pasos
-    agents/cookies.py            consentimiento de cookies
-    agents/records.py            selección y validación de grupos de registros
-    agents/pagination.py         descubrimiento y reproducción de la página siguiente
-    browser/session.py           ciclo de vida de Playwright, pausas y estabilización del DOM
-    browser/aria.py              análisis de instantáneas y resolución de localizadores
-    browser/render.py            vistas ARIA acotadas
-    browser/collection.py        compilación de grupos ARIA en localizadores reutilizables
-    ai/decision.py               cliente HTTP de decisión y recuento de tokens
-    ai/generation.py             generación de JSON estructurado mediante Ollama
-    records/schema_discovery.py  instrucciones de campos, descubrimiento y extracción
-    records/                     ingesta, almacenamiento y enriquecimiento de registros
-    records/documents.py         extracción de texto de páginas PDF y documentos DOCX
-    records/ingestion.py         ingesta de resúmenes, fichas y documentos
-    records/postgres.py          escritura de registros y lectura jerárquica
-    records/pages.py             secciones HTML de las fichas y referencias a documentos
-    records/metadata.py          descubrimiento y persistencia de metadatos
-    records/evidence.py          extracción, compresión y filtrado de evidencias
-```
-
-`NavigationAgent.loop()` comprueba si existe un resultado antes de seleccionar una acción y registra cada intento y su resultado. El descubrimiento de registros agrupa elementos ARIA hermanos y utiliza el modelo de decisión para validar una muestra del grupo.
-
-La compilación de la colección recibe la instantánea ARIA original y los elementos seleccionados. Solo acepta un localizador cuando recupera los miembros originales en el mismo orden. `PaginationAgent` recibe el localizador compilado de la colección y puede devolver un recorrido que reproduce la acción aprendida para avanzar a la página siguiente en la misma sesión del navegador.
-
-## Configuración
-
-Proporciona un archivo YAML como argumento de ruta del comando. Los valores predeterminados están en `src/crawlstr/config.py`. Por ejemplo:
+Guarda este ejemplo como `config.yml` y sustituye `agent.start_url` por la dirección del portal que quieras explorar. La descripción orienta la búsqueda y `record_definition` ayuda a distinguir una ficha individual de otros contenidos.
 
 ```yaml
 llm:
@@ -62,12 +25,33 @@ agent:
   start_url: https://example.com/opportunities
   description: funding opportunities
   record_definition: An individual opportunity to apply for funding.
-  record_exclusions: []
+  record_exclusions: [Already funded projects, News articles]
+  extraction: [Eligibility criteria]
 browser:
   action_interval_seconds: 3.0
   max_retry_after_seconds: 60.0
   global_timeout: 30000
 ```
+
+Desde el directorio de Crawlstr, inicia el rastreo con el archivo que acabas de crear. Si utilizas otra base de datos, la variable `CRAWLSTR_POSTGRES_DSN` tiene prioridad sobre `postgres.dsn`.
+
+```sh
+PYTHONPATH=src uv run python -m crawlstr config.yml
+```
+
+## Qué recoge Crawlstr
+
+Crawlstr usa Playwright y la representación de accesibilidad de la página para localizar grupos de fichas. El modelo de decisión examina una muestra. Cuando el navegador puede volver a localizar las mismas fichas en el mismo orden, Crawlstr reutiliza ese patrón para recorrer el listado.
+
+Cada resumen recibe un vector para la búsqueda semántica. Crawlstr divide las secciones HTML y los documentos PDF y DOCX en fragmentos solapados, conserva los números de página de los PDF e identifica documentos duplicados por su huella SHA-256. Los vectores de un catálogo deben compartir modelo y dimensiones para que las comparaciones tengan sentido.
+
+Al terminar el rastreo, Ollama y GLiNER identifican campos propios de cada fuente. En `records.metadata` puedes consultar los valores y sus posiciones en el resumen. Un campo sin valor aparece como `null`. Al actualizar una ficha, sus metadatos quedan vacíos hasta la siguiente extracción.
+
+Con `agent.extraction` también puedes pedir información concreta. En el ejemplo, `Eligibility criteria` reúne pasajes sobre los requisitos de participación que aparecen en el resumen, la ficha o los documentos enlazados.
+
+## Opciones de configuración
+
+Los [valores predeterminados](src/crawlstr/config.py) se aplican a las opciones que omitas en el YAML.
 
 | Parámetro | Función |
 | --- | --- |
@@ -95,9 +79,11 @@ browser:
 | `chunking.size`, `chunking.overlap` | Longitud y solapamiento de los fragmentos en caracteres |
 | `logging.level` | Nivel de registro de la aplicación |
 
-Para la API SystemOne alojada de Liquid, establece `llm.base_url` en `https://api.liquid.ai/decisions/v1`, `llm.model` en `d1.2` y `llm.api_key_env` en `LIQUID_API_KEY`. Exporta la clave en esa variable de entorno antes de iniciar la aplicación. Las solicitudes al servicio alojado utilizan la estimación conservadora de bytes existente para los límites del historial. Las representaciones y el descubrimiento de la ontología se configuran por separado.
+## Servicios externos
 
-Para Cloudflare Workers AI, sustituye la configuración de representaciones siguiente por el identificador de tu cuenta en la dirección y exporta el token como `CLOUDFLARE_API_TOKEN`. La opción `embedding.api_key_env` selecciona la API de representaciones compatible con OpenAI.
+Para usar SystemOne de Liquid, configura `llm.base_url` con `https://api.liquid.ai/decisions/v1`, `llm.model` con `d1.2` y `llm.api_key_env` con `LIQUID_API_KEY`. La clave se lee de esa variable de entorno. Puedes seguir usando modelos locales para los vectores y la extracción de campos.
+
+Para generar los vectores con Cloudflare Workers AI, sustituye `<account_id>` por el identificador de tu cuenta y guarda el token en la variable de entorno `CLOUDFLARE_API_TOKEN`.
 
 ```yaml
 embedding:
@@ -107,20 +93,10 @@ embedding:
   api_key_env: CLOUDFLARE_API_TOKEN
 ```
 
-Cada resumen del listado recibe una representación vectorial. Las secciones de las fichas y el texto de los documentos se dividen en fragmentos solapados y se conservan los números de página de los PDF. Los documentos se deduplican mediante su huella SHA-256. Si cambias el modelo de representaciones, reconstruye todos los vectores para que los almacenados compartan modelo y dimensiones.
+## Pruebas unitarias
 
-## Criterios de mantenimiento
+Para comprobar cómo Crawlstr divide el texto y lee los documentos PDF y DOCX, ejecuta este comando desde el directorio del proyecto.
 
-- Mantén las instrucciones de cada modelo en el agente que las utiliza. Evita nombres de sitios y reglas de dominio en la implementación del navegador. Configura la definición de registro y las consultas de búsqueda.
-- Conserva las comprobaciones de pertenencia del localizador, identidad estable y transición durante las refactorizaciones. Un clic correcto no demuestra por sí solo que la paginación haya avanzado.
-- Mantén el localizador compilado como localizador de Playwright. El navegador puede resolverlo en un documento nuevo.
-- Mantén los scripts DOM en `browser/js/` y ejecuta las lecturas mediante su evaluador compartido.
-- Prefiere cambios pequeños y concretos. Utiliza registros de depuración y listados realistas para distinguir fallos de descubrimiento, interacción con el navegador y compilación.
-
-Después del rastreo, el proceso de ontología descubre campos específicos de cada fuente a partir de los resúmenes y completa `records.metadata` mediante Ollama y GLiNER en CPU. El objeto JSON, que admite el valor nulo, relaciona nombres de campos con listas de valores y sus posiciones en el resumen, o con null cuando no se ha encontrado un campo. Al actualizar un registro se borran sus metadatos hasta que vuelva a ejecutarse la extracción. Antes de actualizar la fuente en una transacción, el proceso comprueba que los resúmenes no hayan cambiado durante la extracción.
-
-Configura `agent.extraction` en `config.yml` con nombres de entidades como `Eligibility conditions` para extraer evidencias en los metadatos bajo esos nombres. La extracción utiliza los modelos de decisión y de representaciones configurados e incluye evidencias del resumen, la ficha y los documentos enlazados.
-
-## Evaluación de la memoria
-
-Los bancos de evaluación y sus resultados se mantienen en el repositorio principal, dentro de `evaluation/crawlstr/benchmark/`. Consulta allí las instrucciones de ejecución.
+```sh
+uv run poe test tests/test_content.py
+```
